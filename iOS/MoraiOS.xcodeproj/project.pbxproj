@@ -21,6 +21,7 @@
 		432494E72479380325F37A61 /* FinanceStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2416F36C6721CE96EB36684 /* FinanceStore.swift */; };
 		44A2F81196C8403ED8792C92 /* WalletAutomationGuide.swift in Sources */ = {isa = PBXBuildFile; fileRef = D7E91B2AD778BDBDC0998D00 /* WalletAutomationGuide.swift */; };
 		47DF943863B3B7E04EFFE1BA /* CloudSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F6A6EC2D5631B2FD2C571AD /* CloudSync.swift */; };
+		59644DC7558AB417AABB8248 /* CardLinkScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9B0BDAD09796C7A484F54ADC /* CardLinkScreen.swift */; };
 		5AE34127A645E0401C5747E3 /* Privacy.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9EDE0057776581121FB80FCE /* Privacy.swift */; };
 		5BBED0ADBF01093A70E94AD4 /* RootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B8D07C72F2ADAD285B72897 /* RootView.swift */; };
 		5F5441B81770B10AFE1BFB1B /* CategoryDonutTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E6CCAFBF8475032C044CDAFA /* CategoryDonutTests.swift */; };
@@ -105,6 +106,7 @@
 		96836F11902AEBA5F64FBA0C /* GlassTabBarTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlassTabBarTests.swift; sourceTree = "<group>"; };
 		99498B2673D2067EFC542157 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		9ABBD1E8E150D6529D1A8D84 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		9B0BDAD09796C7A484F54ADC /* CardLinkScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CardLinkScreen.swift; sourceTree = "<group>"; };
 		9EDE0057776581121FB80FCE /* Privacy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Privacy.swift; sourceTree = "<group>"; };
 		A3F8FFEA783AAA0562549B0D /* Mora Apple Pay.shortcut */ = {isa = PBXFileReference; path = "Mora Apple Pay.shortcut"; sourceTree = "<group>"; };
 		A4268DBCDBF2D3C22A9524B9 /* MoraiOSTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = MoraiOSTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -132,7 +134,7 @@
 		F65900D0DE8EB82F68603C47 /* ImportScreens.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImportScreens.swift; sourceTree = "<group>"; };
 		F8289EF30A2CFC1FA2A6F130 /* AutomationScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AutomationScreen.swift; sourceTree = "<group>"; };
 		F9AC73B755D7E67297AE96D1 /* Localization.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Localization.swift; sourceTree = "<group>"; };
-		"TEMP_5ED17881-98D6-492C-A34D-DF338C53CAD9" /* Signing.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Signing.xcconfig; sourceTree = "<group>"; };
+		"TEMP_9C4FFCC3-D103-4F0D-841E-79AACD833300" /* Signing.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Signing.xcconfig; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -230,6 +232,7 @@
 			isa = PBXGroup;
 			children = (
 				04D3B8D9CB748ACD16777C29 /* CardCurrencyAccounts.swift */,
+				9B0BDAD09796C7A484F54ADC /* CardLinkScreen.swift */,
 				D7E91B2AD778BDBDC0998D00 /* WalletAutomationGuide.swift */,
 				BCFF2BEB1FEAFE94C74F7F1C /* WalletDelivery.swift */,
 				D7C451B8D5F1BF04E0E42F7D /* WalletReviewScreen.swift */,
@@ -322,10 +325,10 @@
 			path = MoraTests;
 			sourceTree = "<group>";
 		};
-		"TEMP_8EE120A6-49FB-4215-9528-2988CDECD1BE" /* iOS */ = {
+		"TEMP_3A0089C4-C763-4358-A713-60005D885F24" /* iOS */ = {
 			isa = PBXGroup;
 			children = (
-				"TEMP_5ED17881-98D6-492C-A34D-DF338C53CAD9" /* Signing.xcconfig */,
+				"TEMP_9C4FFCC3-D103-4F0D-841E-79AACD833300" /* Signing.xcconfig */,
 			);
 			path = iOS;
 			sourceTree = "<group>";
@@ -453,6 +456,7 @@
 				2430D1FDC6742397B0E7198D /* BankAlertLog.swift in Sources */,
 				7C6C890343BEFD0C037586BA /* CaptureAutomation.swift in Sources */,
 				75241264723BC5B43A618B3F /* CardCurrencyAccounts.swift in Sources */,
+				59644DC7558AB417AABB8248 /* CardLinkScreen.swift in Sources */,
 				129FCB8A9685F1D935FDC35E /* ChangeDescription.swift in Sources */,
 				A3D9EB13A2AB05BEA95256C1 /* CloudScreen.swift in Sources */,
 				47DF943863B3B7E04EFFE1BA /* CloudSync.swift in Sources */,
@@ -551,7 +555,7 @@
 		};
 		BCE30933C473708F0E64C320 /* Release */ = {
 			isa = XCBuildConfiguration;
-			baseConfigurationReference = "TEMP_5ED17881-98D6-492C-A34D-DF338C53CAD9" /* Signing.xcconfig */;
+			baseConfigurationReference = "TEMP_9C4FFCC3-D103-4F0D-841E-79AACD833300" /* Signing.xcconfig */;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				CLANG_ANALYZER_NONNULL = YES;
@@ -584,7 +588,7 @@
 				CLANG_WARN_UNREACHABLE_CODE = YES;
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 77;
+				CURRENT_PROJECT_VERSION = 78;
 				DEAD_CODE_STRIPPING = YES;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				ENABLE_NS_ASSERTIONS = NO;
@@ -598,7 +602,7 @@
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
-				MARKETING_VERSION = 1.0.76;
+				MARKETING_VERSION = 1.0.77;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -628,7 +632,7 @@
 		};
 		D00F07EA73DCC7592C635AE0 /* Debug */ = {
 			isa = XCBuildConfiguration;
-			baseConfigurationReference = "TEMP_5ED17881-98D6-492C-A34D-DF338C53CAD9" /* Signing.xcconfig */;
+			baseConfigurationReference = "TEMP_9C4FFCC3-D103-4F0D-841E-79AACD833300" /* Signing.xcconfig */;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				CLANG_ANALYZER_NONNULL = YES;
@@ -661,7 +665,7 @@
 				CLANG_WARN_UNREACHABLE_CODE = YES;
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 77;
+				CURRENT_PROJECT_VERSION = 78;
 				DEAD_CODE_STRIPPING = YES;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
@@ -681,7 +685,7 @@
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
-				MARKETING_VERSION = 1.0.76;
+				MARKETING_VERSION = 1.0.77;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;

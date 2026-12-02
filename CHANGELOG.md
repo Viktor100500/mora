@@ -1,5 +1,14 @@
 # Changelog
 
+## iPhone 1.0.77 · Mac 1.7.30 · Cloud — 2026-12-01
+
+iPhone 1.0.77 (build 78) · Mac 1.7.30 (build 109) · cloud migration `one_purchase_many_sources`
+
+- One purchase that reaches Mora from several automations (Wallet Transaction, Wallet Notification, bank SMS, bank-app notification) is reviewed and booked once, also while every copy still waits for review. The copy that can be booked automatically is kept; otherwise the earlier one. Booking or deleting it resolves the other copies. Card descriptors such as "WHOLEFDS USQ" now match "Whole Foods Market", and another automation may arrive up to ten minutes later.
+- A Wallet notification of a card that is already linked to an account is booked automatically, including the Visa conversion, instead of waiting for review every time.
+- A purchase from a new card opens a card setup first: create a new account (prefilled with the card name and purchase currency), choose an existing account with accounts for other currencies, or reuse the accounts of a card already set up. Then the purchase opens in the review form with that account.
+- A bank message in a new format shows which account its card goes to. When the card has no account yet, "Record and Remember Format" first asks for one, so the purchase no longer comes back as "New card".
+
 ## iPhone 1.0.76 · Mac 1.7.29 — 2026-11-27
 
 iPhone 1.0.76 (build 77) · Mac 1.7.29 (build 108)

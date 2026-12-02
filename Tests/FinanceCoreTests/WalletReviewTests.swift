@@ -95,7 +95,7 @@ final class WalletReviewTests: XCTestCase {
         XCTAssertEqual(WalletReviewDraft(capture: try capture(account: account, currency: "CAD"), ledger: ledger).currency, "CAD")
     }
 
-    func testWalletNotificationStaysInReviewEvenWithCompleteFieldsAndLinkedAccount() throws {
+    func testWalletNotificationIsBookedOnlyThroughALinkedCard() throws {
         var ledger = Ledger.empty
         let account = Account(name: "Chase", currency: "USD")
         ledger.accounts = [account]
@@ -107,7 +107,11 @@ final class WalletReviewTests: XCTestCase {
         let draft = WalletReviewDraft(capture: item, ledger: ledger)
         XCTAssertEqual(draft.accountID, account.id)
         XCTAssertEqual(draft.merchant, "Test cafe")
+        XCTAssertTrue(WalletReviewDraft.canBookAutomatically(item, in: ledger))
+        item.card_linked = false
         XCTAssertFalse(WalletReviewDraft.canBookAutomatically(item, in: ledger))
+        item.card_id = nil; item.card_linked = nil
+        XCTAssertFalse(WalletReviewDraft.canBookAutomatically(item, in: ledger), "A notification without a card is never booked by itself")
     }
 
     func testWalletSameCurrencyFeeIsAppliedOnceAndLastAmountUsesPurchasePrice() async throws {

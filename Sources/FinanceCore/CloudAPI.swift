@@ -93,6 +93,10 @@ public struct CloudCapture: Codable, Identifiable, Equatable, Sendable {
     public var wallet_notification: Bool? = nil
     public var event_id: UUID? = nil
     public var review_account_id: UUID? = nil
+    /// The phone key that sent the purchase; with `card` it names the card label.
+    public var token_id: UUID? = nil
+    /// The automation: wallet_transaction, wallet_notification, bank_sms, bank_notification…
+    public var source: String? = nil
     /// A purchase from a card that has no account yet waits for the user's choice.
     public var awaitsCardLink: Bool { (card_id != nil && card_linked != true) || (card_required == true && card_id == nil) }
 

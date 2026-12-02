@@ -50,6 +50,8 @@ final class CloudSync: ObservableObject {
     private var rejectedCaptures: [UUID: CloudCapture] = [:]
     /// Captures the user deleted that the server has not confirmed yet: a sync in between must not bring them back.
     private var dismissing: Set<UUID> = []
+    /// Purchases open in the review form: automatic booking leaves them to the user.
+    private var reviewing: Set<UUID> = []
     private var synchronizing = false
     private var bookingWallet = false
     private var hasAutomaticPurchases = false
@@ -90,6 +92,18 @@ final class CloudSync: ObservableObject {
     }
     private struct AgentBody: Encodable, Sendable { let p_household_id: UUID; let p_label: String }
     private struct CardAccountsBody: Encodable, Sendable { let p_household_id: UUID; let p_card_id: UUID; let p_account_ids: [UUID] }
+    /// Either `p_card_id`, or the phone key and card label of a card the server may not know yet.
+    private struct ConfigureCardBody: Encodable, Sendable {
+        let p_household_id: UUID; let p_card_id: UUID?; let p_token_id: UUID?; let p_card: String?
+        let p_account_id: UUID; let p_account_ids: [UUID]
+        func encode(to encoder: Encoder) throws {
+            var c = encoder.container(keyedBy: CodingKeys.self)
+            try c.encode(p_household_id, forKey: .p_household_id)
+            try c.encode(p_card_id, forKey: .p_card_id); try c.encode(p_token_id, forKey: .p_token_id); try c.encode(p_card, forKey: .p_card)
+            try c.encode(p_account_id, forKey: .p_account_id); try c.encode(p_account_ids, forKey: .p_account_ids)
+        }
+        private enum CodingKeys: String, CodingKey { case p_household_id, p_card_id, p_token_id, p_card, p_account_id, p_account_ids }
+    }
     private struct RevokeAgentBody: Encodable, Sendable { let p_token_id: UUID }
     private struct ReviewBody: Encodable, Sendable {
         let p_household_id: UUID; let p_capture_id: UUID; let p_transaction: Transaction
@@ -529,7 +543,7 @@ final class CloudSync: ObservableObject {
         defer { bookingWallet = false; publishPending() }
         guard let id = householdID, let store else { return }
         var firstError: Error?
-        for capture in inbox.sorted(by: { $0.date < $1.date }) {
+        for capture in inbox.sorted(by: { $0.date < $1.date }) where !reviewing.contains(capture.id) {
             try Task.checkCancellation()
             guard rejectedCaptures[capture.id] != capture else { continue }
             do {
@@ -672,8 +686,44 @@ final class CloudSync: ObservableObject {
         }
         return enabled
     }
+    /// Links a card label to its main account and its accounts in other currencies in one
+    /// step. A label the server has not seen yet (a bank message not sent so far) is created
+    /// for this iPhone's phone key. Waiting purchases of the card are routed again and the
+    /// complete ones are booked by the following synchronization.
+    @discardableResult
+    func configureCard(_ target: CardLinkTarget, account: UUID, otherCurrencies: [UUID]) async -> Bool {
+        var done = false
+        await operation {
+            guard let id = self.householdID else { throw CloudAPIError.unauthorized }
+            // A just created account must reach the shared database before a card can use it.
+            try await self.syncNow()
+            let body: ConfigureCardBody
+            switch target {
+            case .card(let card): body = ConfigureCardBody(p_household_id: id, p_card_id: card, p_token_id: nil, p_card: nil,
+                                                           p_account_id: account, p_account_ids: otherCurrencies)
+            case .label(let token, let name): body = ConfigureCardBody(p_household_id: id, p_card_id: nil, p_token_id: token, p_card: name,
+                                                                       p_account_id: account, p_account_ids: otherCurrencies)
+            }
+            let _: UUID = try await self.rpc("mora_configure_wallet_card", body)
+            try await self.loadWalletCards(id)
+            _ = try await self.loadPending(id)
+            done = true
+        }
+        if done { nextAttempt = .distantPast; await synchronize(inBackground: true) }
+        return done
+    }
+    func holdForReview(_ id: UUID, _ hold: Bool) {
+        if hold { reviewing.insert(id) } else { reviewing.remove(id) }
+    }
+    /// The latest server state of a waiting purchase, also one about to be booked automatically.
+    func inboxCapture(_ id: UUID) -> CloudCapture? { inbox.first { $0.id == id } }
+    /// The server card for a label of this iPhone's phone key, if the server knows it.
+    func walletCard(token: UUID, label: String) -> CloudWalletCard? {
+        let key = Self.cardKey(label)
+        return walletCards.first { $0.token_id == token && Self.cardKey($0.card) == key }
+    }
     /// The server compares card names ignoring case and repeated spaces.
-    private static func cardKey(_ name: String) -> String { name.split(whereSeparator: \.isWhitespace).joined(separator: " ").lowercased() }
+    static func cardKey(_ name: String) -> String { name.split(whereSeparator: \.isWhitespace).joined(separator: " ").lowercased() }
     /// Sets the card's accounts in other currencies; waiting purchases are routed again.
     func setCardAccounts(_ card: UUID, accounts: [UUID]) async {
         await operation {

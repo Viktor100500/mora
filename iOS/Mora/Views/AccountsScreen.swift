@@ -172,6 +172,8 @@ struct AccountEditor: View {
     @EnvironmentObject private var store: FinanceStore
     @Environment(\.dismiss) private var dismiss
     let account: Account?
+    /// Called with the saved account, e.g. to link a new Wallet card to it.
+    var onSave: ((Account) -> Void)? = nil
     @State private var name: String
     @State private var currency: String
     @State private var kind: AccountKind
@@ -181,10 +183,11 @@ struct AccountEditor: View {
     @State private var color: String
     @State private var saving = false
 
-    init(account: Account?) {
+    init(account: Account?, name: String = "", currency: String = "", onSave: ((Account) -> Void)? = nil) {
         self.account = account
-        _name = State(initialValue: account?.name ?? "")
-        _currency = State(initialValue: account?.currency ?? "")
+        self.onSave = onSave
+        _name = State(initialValue: account?.name ?? name)
+        _currency = State(initialValue: account?.currency ?? currency)
         _kind = State(initialValue: account?.kind ?? .checking)
         _opening = State(initialValue: account.map { Money.plain($0.openingBalance) } ?? "0")
         _fee = State(initialValue: Money.plain(account?.bankFeePercent ?? 0))
@@ -267,7 +270,7 @@ struct AccountEditor: View {
                 replaceOrAppend(result, in: &ledger.accounts)
                 try ledger.setConversionFee(feeValue, accountID: result.id)
                 try ledger.setPurchaseFee(purchase, accountID: result.id)
-            }) { dismiss() }
+            }) { onSave?(result); dismiss() }
             saving = false
         }
     }

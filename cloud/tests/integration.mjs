@@ -148,7 +148,8 @@ try {
   const legacy = await capture(anon,phone2.token,uuid(),'$31.54','');
   const beforeMigration = (await rpc(owner,'mora_get_household',[h])).snapshot.transactions.length;
   const migrations = (await fs.readdir(path.join(here,'../supabase/migrations'))).filter(name => name.endsWith('.sql')).sort();
-  for (const migration of migrations.filter(name => name !== '202610120001_mora_cloud.sql')) {
+  // Migrations that add columns are applied once, later, next to the checks that need them.
+  for (const migration of migrations.filter(name => name !== '202610120001_mora_cloud.sql' && name < '20261128')) {
     await admin.query(await fs.readFile(path.join(here,'../supabase/migrations',migration),'utf8'));
   }
   await check('formatted amount migration repairs old reasons without posting expenses',async()=>{
@@ -800,6 +801,56 @@ try {
     await assert.rejects(()=>rpc(owner,'mora_review_capture',[h,capture.id,{...transaction,amount:-322}]));
     const result=await rpc(owner,'mora_review_capture',[h,capture.id,transaction]);
     assert.equal(result.snapshot.transactions.find(t=>t.id.toLowerCase()===capture.id).amount,-322.43);
+  });
+  await admin.query(await fs.readFile(path.join(here,'../supabase/migrations/20261201120000_one_purchase_many_sources.sql'),'utf8'));
+  await check('waiting captures of one purchase from different automations collapse into one review',async()=>{
+    const phone=await rpc(owner,'mora_create_phone_token',[h,eurAccount,'Pending pair']);
+    const at='2026-11-30T21:12:00Z';
+    const pending=async()=>(await rpc(member,'mora_list_pending',[h])).map(c=>c.id);
+    const wallet=await rpc(anon,'mora_capture_payment_from_source',[phone.token,uuid(),'$13.08','USD','Wholefds Usq 101 4 Union',at,'Wise Card','wallet_transaction']);
+    assert.equal(wallet.state,'pending');
+    const note=await rpc(anon,'mora_capture_wallet_review',[phone.token,uuid(),'$13.08','USD','Whole Foods Market','2026-11-30T21:12:40Z','Raiffeisen banka']);
+    assert.equal(note.state,'duplicate');
+    assert((await pending()).includes(wallet.id) && !(await pending()).includes(note.id));
+    // Not in the journal until the survivor is booked.
+    assert(!(await rpc(member,'mora_list_capture_duplicates',[h])).some(c=>c.id===note.id));
+    await rpc(owner,'mora_review_capture',[h,wallet.id,{id:uuid(),date:at,merchant:'Whole Foods',amount:-11.77,accountID:eurAccount,kind:'expense',note:'',tags:[],
+      conversion:{originalAmount:-13.08,originalCurrency:'USD',accountCurrency:'EUR',rate:0.9,date:at,provider:'Visa'}}]);
+    assert((await rpc(member,'mora_list_capture_duplicates',[h])).some(c=>c.id===note.id && c.transaction_id===wallet.id));
+    // A different price is a different purchase.
+    assert.equal((await rpc(anon,'mora_capture_wallet_review',[phone.token,uuid(),'$13.09','USD','Whole Foods Market',at,'Raiffeisen banka'])).state,'pending');
+  });
+  await check('a capture that can be booked wins over a new card and dismissing the survivor dismisses its duplicate',async()=>{
+    const phone=await rpc(owner,'mora_create_phone_token',[h,eurAccount,'Ready wins']);
+    const at='2026-11-30T22:00:00Z';
+    const sms=await rpc(anon,'mora_capture_payment_from_source',[phone.token,uuid(),'4,20 EUR','EUR','BAKERY HOBOKEN',at,'Bank ··1111','bank_sms']);
+    assert.equal(sms.state,'pending');
+    const card=await rpc(member,'mora_configure_wallet_card',[h,null,phone.id,'Linked Visa',eurAccount,[]]);
+    assert((await rpc(member,'mora_list_wallet_cards',[h])).some(c=>c.id===card && c.account_id===eurAccount.toLowerCase()));
+    const wallet=await rpc(anon,'mora_capture_payment_from_source',[phone.token,uuid(),'4.20','EUR','Bakery',
+      '2026-11-30T22:03:00Z','Linked Visa','wallet_transaction']);
+    assert.equal(wallet.state,'recorded');
+    const duplicates=await rpc(member,'mora_list_capture_duplicates',[h]);
+    assert(duplicates.some(c=>c.id===sms.id && c.transaction_id),'the SMS is the duplicate of the booked Wallet purchase');
+    // Dismissing a survivor that still waits also dismisses its duplicate.
+    const first=await rpc(anon,'mora_capture_payment_from_source',[phone.token,uuid(),'7','USD','Kiosk',at,'Unknown A','wallet_transaction']);
+    const second=await rpc(anon,'mora_capture_payment_from_source',[phone.token,uuid(),'7','USD','KIOSK 12',at,'Unknown B ··2222','bank_notification']);
+    assert.equal(second.state,'duplicate');
+    await rpc(member,'mora_resolve_capture',[h,first.id,eurAccount,'7','Kiosk',true]);
+    assert.equal((await admin.query('select state from public.mora_captures where id=$1',[second.id])).rows[0].state,'dismissed');
+  });
+  await check('a Wallet notification of a linked card is booked without review',async()=>{
+    const phone=await rpc(owner,'mora_create_phone_token',[h,eurAccount,'Linked notification']);
+    await rpc(member,'mora_configure_wallet_card',[h,null,phone.id,'Issuer bank',eurAccount,[]]);
+    const same=await rpc(anon,'mora_capture_wallet_review',[phone.token,uuid(),'€2.50','EUR','Cafe Linked','2026-11-30T23:00:00Z','Issuer bank']);
+    assert.equal(same.state,'recorded');
+    const foreign=await rpc(anon,'mora_capture_wallet_review',[phone.token,uuid(),'$5.00','USD','Shop Linked','2026-11-30T23:30:00Z','Issuer bank']);
+    assert.equal(foreign.state,'pending');
+    const listed=(await rpc(member,'mora_list_pending',[h])).find(c=>c.id===foreign.id);
+    assert.equal(listed.reason,'Валюта покупки отличается от валюты счета');
+    assert.equal(listed.card_linked,true);
+    assert.equal(listed.review_account_id,eurAccount.toLowerCase());
+    await denied(()=>rpc(anon,'mora_configure_wallet_card',[h,null,phone.id,'X',eurAccount,[]]));
   });
   assert(saved.includes('-123456789012.123456'));
   await fs.mkdir(path.join(here,'fixtures'),{recursive:true});

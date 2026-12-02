@@ -7,7 +7,12 @@ struct BankAlertDetailScreen: View {
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var cloud: CloudSync
     @EnvironmentObject private var router: AppRouter
+    @EnvironmentObject private var store: FinanceStore
     @State var alert: BankAlert
+    /// This iPhone's phone key: bank messages are sent and routed with it.
+    @State private var senderToken: UUID?
+    @State private var linkingCard = false
+    @State private var recordAfterLink = false
     /// Where the same purchase was found again, from the journal.
     var duplicate: String?
     @State private var selection: ClosedRange<Int>?
@@ -17,6 +22,11 @@ struct BankAlertDetailScreen: View {
     private var editable: Bool { !alert.awaitsWalletReviewUpload && (alert.needsUser || (alert.state == .duplicate && !alert.text.isEmpty)) }
     /// Only the format is remembered: the purchase itself already came another way.
     private var learnOnly: Bool { alert.state == .duplicate }
+    /// The server card of this message's card label, once the server knows it.
+    private var serverCard: CloudWalletCard? { senderToken.flatMap { cloud.walletCard(token: $0, label: alert.card) } }
+    /// A purchase of a card without an account would come back as "New card": choose one first.
+    private var routesCard: Bool { editable && !learnOnly && senderToken != nil && alert.wallet != true && !alert.income }
+    private var needsCard: Bool { routesCard && serverCard?.account_id == nil }
     private var words: [(text: String, range: Range<String.Index>)] {
         var result: [(String, Range<String.Index>)] = []
         var start: String.Index?
@@ -65,10 +75,14 @@ struct BankAlertDetailScreen: View {
                     LabeledContent(L("Карта"), value: alert.card)
                 }
             } header: { Text(L("Что прочитала Mora")) }
+            if routesCard { cardSection }
             if editable {
                 Section {
-                    Button { confirm() } label: {
-                        Label(L(learnOnly ? "Запомнить формат" : "Записать и запомнить формат"), systemImage: "checkmark.circle")
+                    Button {
+                        if needsCard { recordAfterLink = true; linkingCard = true } else { confirm() }
+                    } label: {
+                        Label(L(learnOnly ? "Запомнить формат" : needsCard ? "Выбрать счёт, записать и запомнить формат" : "Записать и запомнить формат"),
+                              systemImage: "checkmark.circle")
                     }.disabled(alert.parsed == nil || alert.merchant.trimmingCharacters(in: .whitespaces).isEmpty)
                     if !learnOnly {
                         Button(role: .destructive) { Task { await BankAlertDelivery.shared.skip(alert.id); dismiss() } } label: {
@@ -104,6 +118,37 @@ struct BankAlertDetailScreen: View {
         }
         .wrappingTitle(L(alert.wallet == true ? "Уведомление Wallet" : "Сообщение банка"))
         .disabled(working)
+        .task { senderToken = WalletSender.current()?.tokenID }
+        .navigationDestination(isPresented: $linkingCard) {
+            if let token = senderToken {
+                CardLinkScreen(card: alert.card, target: serverCard.map { .card($0.id) } ?? .label(token: token, name: alert.card),
+                               currency: alert.currency.isEmpty ? nil : alert.currency, current: serverCard) { _ in
+                    linkingCard = false
+                    if recordAfterLink { recordAfterLink = false; confirm() }
+                }
+                .wrappingTitle(L("Счёт карты"))
+            }
+        }
+        .onChange(of: linkingCard) { _, open in if !open { recordAfterLink = false } }
+    }
+
+    /// Which account the purchases of this card label go to, by currency.
+    @ViewBuilder private var cardSection: some View {
+        Section {
+            if let card = serverCard, let id = card.account_id, let account = store.ledger.account(id) {
+                LabeledContent(L("Основной счёт"), value: "\(account.name) · \(account.currency)")
+                ForEach(card.account_ids ?? [], id: \.self) { other in
+                    if let account = store.ledger.account(other) { LabeledContent(account.currency, value: account.name) }
+                }
+                Button(L("Изменить счёт карты")) { linkingCard = true }
+            } else {
+                Label(L("Карта ещё не привязана к счёту: без этого покупка снова придёт на проверку как новая карта."),
+                      systemImage: "creditcard").font(.callout)
+                Button(L("Выбрать или создать счёт")) { linkingCard = true }
+            }
+        } header: { Text(L("Карта \(alert.card)")) } footer: {
+            Text(L("Покупка в валюте отдельного счёта карты спишется с него, остальные — с основного счёта с пересчётом."))
+        }
     }
 
     private func tap(_ index: Int) {

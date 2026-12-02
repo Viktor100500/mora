@@ -95,8 +95,9 @@ public struct WalletReviewDraft: Sendable {
     /// A complete purchase is booked without review; until that attempt it is still processing,
     /// not waiting for the user.
     public static func canBookAutomatically(_ capture: CloudCapture, in ledger: Ledger) -> Bool {
-        // A new card waits for the user's account choice; it is never guessed.
-        guard capture.wallet_notification != true, !capture.awaitsCardLink else { return false }
+        // A new card waits for the user's account choice; it is never guessed. A Wallet
+        // notification is booked only through a card the user has linked to an account.
+        guard capture.wallet_notification != true || capture.card_linked == true, !capture.awaitsCardLink else { return false }
         let draft = WalletReviewDraft(capture: capture, ledger: ledger)
         return draft.accountID.flatMap(ledger.account) != nil && !draft.merchant.isEmpty
             && automaticAmount(capture.amount) != nil && draft.currency != unknownCurrency

@@ -854,7 +854,7 @@ private struct SheetContent: View {
         case .category(let c, let kind): CategoryEditor(category: c, kind: kind)
         case .rule(let r): RuleEditor(rule: r)
         case .csv(let table, let name): CSVImportView(table: table, filename: name)
-        case .walletReview(let capture): TransactionEditor(walletCapture: capture, ledger: store.ledger).id(capture.id)
+        case .walletReview(let capture): WalletReviewFlow(capture: capture).id(capture.id)
         case .walletRun(let run, let account): TransactionEditor(walletRun: (run, account), ledger: store.ledger).id(run.id)
         case .walletGuide: AutomationGuide(automation: .walletTransaction)
         case .automationGuide(let automation): AutomationGuide(automation: automation)
