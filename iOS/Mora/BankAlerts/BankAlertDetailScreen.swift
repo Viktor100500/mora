@@ -205,23 +205,30 @@ struct BankAlertDetailScreen: View {
             Button {
                 withAnimation(.easeOut(duration: 0.2)) { target = active ? nil : field }
             } label: {
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack(alignment: .firstTextBaseline, spacing: 12) {
+                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                    // The hint stays right under the field name however tall the value
+                    // grows. The column is as wide as the name; the hint wraps inside it.
+                    VStack(alignment: .leading, spacing: 3) {
                         HStack(spacing: 8) {
                             Circle().fill(field.color).frame(width: 8, height: 8)
                             Text(title).fontWeight(active ? .semibold : .regular).foregroundStyle(active ? field.color : .primary)
                         }
                         .fixedSize()
-                        Spacer(minLength: 8)
-                        Text(value.isEmpty ? L("Выберите в тексте") : value)
-                            .foregroundStyle(value.isEmpty ? .secondary : .primary)
-                            .multilineTextAlignment(.trailing)
-                            .padding(.horizontal, active ? 8 : 0).padding(.vertical, active ? 3 : 0)
-                            .background(active ? field.color.opacity(0.16) : .clear, in: RoundedRectangle(cornerRadius: 7))
-                            .overlay { if active { RoundedRectangle(cornerRadius: 7).strokeBorder(field.color, lineWidth: 1.5) } }
+                        if active {
+                            Text(L("Нажмите слово в тексте")).font(.caption).foregroundStyle(field.color)
+                                .multilineTextAlignment(.leading)
+                                .padding(.leading, 16)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
                     }
-                    // Under the whole row, so it never narrows the value.
-                    if active { Text(L("Нажмите слово в тексте")).font(.caption).foregroundStyle(field.color).padding(.leading, 16) }
+                    Spacer(minLength: 8)
+                    Text(value.isEmpty ? L("Выберите в тексте") : value)
+                        .foregroundStyle(value.isEmpty ? .secondary : .primary)
+                        .multilineTextAlignment(.trailing)
+                        .padding(.horizontal, active ? 8 : 0).padding(.vertical, active ? 3 : 0)
+                        .background(active ? field.color.opacity(0.16) : .clear, in: RoundedRectangle(cornerRadius: 7))
+                        .overlay { if active { RoundedRectangle(cornerRadius: 7).strokeBorder(field.color, lineWidth: 1.5) } }
+                        .layoutPriority(1)
                 }
                 .contentShape(Rectangle())
             }

@@ -11,6 +11,7 @@ struct MoraApp: App {
 
     init() {
         _store = StateObject(wrappedValue: FinanceStore())
+        ListRowRounding.install()
         // Decoding the translations and compiling their templates would otherwise land in the first frame.
         Task.detached(priority: .userInitiated) { _ = L("") }
     }

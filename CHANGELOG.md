@@ -1,5 +1,12 @@
 # Changelog
 
+## iPhone 1.1.5 — 2026-12-02
+
+iPhone 1.1.5 (build 89)
+
+- No black hairline between list rows anywhere in the app, including Transactions and bank messages. Rows with wrapped text were 102.333 or 64.333 pt tall, so later sections sat at fractional positions and UIKit's rounding of a section's first row left a one-pixel gap. Every List row, header and footer now rounds its height up to a whole point.
+- The "Tap a word in the text" hint of the chosen field stays right under the field name, left-aligned, however many words the value has; the row grows with the value.
+
 ## iPhone 1.1.4 — 2026-12-02
 
 iPhone 1.1.4 (build 88)
