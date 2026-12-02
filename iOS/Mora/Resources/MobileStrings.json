@@ -13,6 +13,7 @@
   "Адрес проекта (https://….supabase.co)": "Project URL (https://….supabase.co)",
   "Архив": "Archive",
   "Без продавца": "No merchant",
+  "Покупка": "Purchase",
   "Будет удалено операций: {0}. Из них изменено или создано разделением: {1}. Остальные операции, счета и категории сохранятся.": "Transactions to remove: {0}. Edited or created by splitting: {1}. Other transactions, accounts and categories stay.",
   "В архив": "Archive",
   "Ваши общие базы": "Your shared databases",

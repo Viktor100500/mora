@@ -8,6 +8,18 @@ enum CardLinkTarget: Equatable, Sendable {
     case label(token: UUID, name: String)
 }
 
+/// The purchase that asked for the link, shown on top of the link screen so the user
+/// still sees what is being linked after creating an account in a sheet.
+struct CardLinkPurchase: Equatable {
+    var amount: String
+    var currency: String
+    var merchant: String
+    var date: Date
+    var source: CaptureAutomation?
+    /// The bank message text, when the purchase came from one.
+    var text: String = ""
+}
+
 /// Where the purchases of one card label in one currency go: a new account or an
 /// existing one. Every automation names a card its own way, and a bank can debit each
 /// currency from a different account, so each label and currency is linked separately.
@@ -19,6 +31,7 @@ struct CardLinkScreen: View {
     let target: CardLinkTarget
     /// The purchase currency this link is for; a new account starts with it.
     let currency: String
+    let purchase: CardLinkPurchase?
     let onLinked: (UUID) -> Void
 
     private enum Choice: Hashable { case newAccount, existing }
@@ -28,8 +41,9 @@ struct CardLinkScreen: View {
     @State private var creating = false
     @State private var linking = false
 
-    init(card: String, target: CardLinkTarget, currency: String, current: UUID? = nil, onLinked: @escaping (UUID) -> Void) {
-        self.card = card; self.target = target; self.currency = currency; self.onLinked = onLinked
+    init(card: String, target: CardLinkTarget, currency: String, purchase: CardLinkPurchase? = nil,
+         current: UUID? = nil, onLinked: @escaping (UUID) -> Void) {
+        self.card = card; self.target = target; self.currency = currency; self.purchase = purchase; self.onLinked = onLinked
         _choice = State(initialValue: current == nil ? .newAccount : .existing)
         _selected = State(initialValue: current)
     }
@@ -41,6 +55,7 @@ struct CardLinkScreen: View {
 
     var body: some View {
         Form {
+            if let purchase { purchaseSection(purchase) }
             Section {
                 Label {
                     VStack(alignment: .leading, spacing: 3) {
@@ -92,6 +107,27 @@ struct CardLinkScreen: View {
         }
     }
 
+    private func purchaseSection(_ purchase: CardLinkPurchase) -> some View {
+        Section {
+            VStack(alignment: .leading, spacing: 6) {
+                SourceBadge(purchase.source)
+                HStack(alignment: .firstTextBaseline) {
+                    Text(purchase.merchant.isEmpty ? L("Без продавца") : purchase.merchant)
+                        .font(.headline).lineLimit(2)
+                    Spacer(minLength: 8)
+                    Text([purchase.amount.isEmpty ? "—" : purchase.amount, purchase.currency].joined(separator: " "))
+                        .font(.headline.monospacedDigit())
+                }
+                Text(purchase.date.formatted(date: .abbreviated, time: .shortened))
+                    .font(.caption).foregroundStyle(.secondary)
+                if !purchase.text.isEmpty {
+                    Text(purchase.text).font(.caption).foregroundStyle(.secondary).lineLimit(3)
+                }
+            }
+            .padding(.vertical, 2)
+        } header: { Text(L("Покупка")) }
+    }
+
     private func row(_ value: Choice, title: String, icon: String) -> some View {
         Button {
             choice = value
@@ -137,7 +173,9 @@ struct WalletReviewFlow: View {
         Group {
             if capture.awaitsCardLink, linked == nil, let card = capture.card_id, let currency {
                 NavigationStack {
-                    CardLinkScreen(card: capture.card ?? "", target: .card(card), currency: currency) { _ in
+                    CardLinkScreen(card: capture.card ?? "", target: .card(card), currency: currency,
+                                   purchase: CardLinkPurchase(amount: capture.amount, currency: currency, merchant: capture.merchant,
+                                                              date: capture.date, source: CaptureAutomation(server: capture.source))) { _ in
                         if let fresh = cloud.inboxCapture(capture.id) { linked = fresh }
                         else {
                             store.showToast(L("Карта привязана"), detail: capture.merchant, undoable: false)

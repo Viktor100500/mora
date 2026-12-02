@@ -1,5 +1,12 @@
 # Changelog
 
+## iPhone 1.0.81 — 2026-12-02
+
+iPhone 1.0.81 (build 82)
+
+- The "New Card or Currency" screen now starts with the purchase being linked: where it came from (Wallet, Wallet notification, bank SMS or bank notification), the merchant, the amount in the purchase currency, the date and, for a bank message, its text. The purchase stays in view after creating an account in the sheet.
+- In "What Mora Read" of a bank message, every field's separator starts at its label: a long merchant no longer drew the line above it from the cell edge.
+
 ## iPhone 1.0.80 · Mac 1.7.32 — 2026-12-01
 
 iPhone 1.0.80 (build 81) · Mac 1.7.32 (build 111)

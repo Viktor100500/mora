@@ -100,6 +100,17 @@ enum CaptureAutomation: String, CaseIterable, Identifiable, Sendable {
     /// iOS 27 and a ready automation in the app: one tap instead of building it by hand.
     var oneTapAvailable: Bool { Self.isIOS27 && templateFile != nil }
 
+    /// The automation as the server names it in `capture_source`.
+    init?(server: String?) {
+        switch server {
+        case "wallet_transaction": self = .walletTransaction
+        case "wallet_notification": self = .walletNotification
+        case "bank_sms": self = .bankSMS
+        case "bank_notification": self = .bankNotification
+        default: return nil
+        }
+    }
+
     /// The automation of a journal entry.
     static func source(of alert: BankAlert) -> CaptureAutomation? {
         if alert.wallet == true { return .walletNotification }

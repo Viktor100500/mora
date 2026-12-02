@@ -134,7 +134,10 @@ struct BankAlertDetailScreen: View {
         .navigationDestination(isPresented: $linkingCard) {
             if let token = senderToken {
                 CardLinkScreen(card: alert.card, target: serverCard.map { .card($0.id) } ?? .label(token: token, name: alert.card),
-                               currency: currency, current: routedAccount?.id) { _ in
+                               currency: currency,
+                               purchase: CardLinkPurchase(amount: alert.amount, currency: currency, merchant: alert.merchant,
+                                                          date: alert.receivedAt, source: CaptureAutomation.source(of: alert), text: alert.text),
+                               current: routedAccount?.id) { _ in
                     linkingCard = false
                     if recordAfterLink { recordAfterLink = false; confirm() }
                 }
@@ -162,9 +165,14 @@ struct BankAlertDetailScreen: View {
 
     /// A field with its name always visible: a placeholder alone disappears once the field is filled.
     private func field(_ title: String, placeholder: String, text: Binding<String>) -> some View {
-        LabeledContent(title) {
+        LabeledContent {
             TextField(placeholder, text: text, axis: .vertical).multilineTextAlignment(.trailing)
+        } label: {
+            Text(title).layoutPriority(1)
         }
+        // A long value (the merchant) made iOS draw that row's separator from the cell
+        // edge; every field's separator starts at its label.
+        .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
     }
 
     private func tap(_ index: Int) {
