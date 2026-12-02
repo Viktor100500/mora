@@ -1,5 +1,16 @@
 # Changelog
 
+## iPhone 1.1.0 — 2026-12-02
+
+iPhone 1.1.0 (build 84) · Mac unchanged (1.7.32)
+
+Mora 1.1 for iPhone collects the work of 1.0.76–1.0.82 on purchase automations:
+
+- One purchase is booked once, whichever automations report it: Wallet Transaction, Wallet Notification, bank SMS and bank-app notifications are reconciled on the server, also while every copy still waits for review.
+- Each card label and purchase currency, such as "Raiffeisen ··5109 · RSD", is linked to its own account. A new pair asks once, on a screen that shows the purchase being linked, and offers to create a new account or choose an existing one; later purchases are booked without review, converted at the Visa rate when the account is in another currency.
+- A bank message in a new format is checked once, with every field labeled by its role in the transaction; its record button waits until the card has an account in the purchase currency.
+- The local ledger opens before synchronization, Wallet processing keeps edits made meanwhile, and RSD keeps two decimal places in conversions.
+
 ## iPhone 1.0.82 — 2026-12-02
 
 iPhone 1.0.82 (build 83)
