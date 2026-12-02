@@ -40,6 +40,8 @@ struct CardLinkScreen: View {
     @State private var created: UUID?
     @State private var creating = false
     @State private var linking = false
+    /// The account choice pulses after a tap on "Link" before an account is chosen.
+    @State private var blinking = false
 
     init(card: String, target: CardLinkTarget, currency: String, purchase: CardLinkPurchase? = nil,
          current: UUID? = nil, onLinked: @escaping (UUID) -> Void) {
@@ -56,13 +58,10 @@ struct CardLinkScreen: View {
     var body: some View {
         Form {
             if let purchase { purchaseSection(purchase) }
-            Section {
+            // The card label Mora read with the purchase, in its currency.
+            Section(L("Карта покупки")) {
                 Label {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text("\(card.isEmpty ? L("Карта без названия") : card) · \(currency)").font(.headline)
-                        Text(L("Покупки этой картой в \(currency) будут записываться на выбранный счёт без проверки. Для других валют Mora спросит отдельно."))
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
+                    Text("\(card.isEmpty ? L("Карта без названия") : card) · \(currency)").font(.headline)
                 } icon: { Image(systemName: "creditcard").foregroundStyle(Color.moraGreen) }
             }
             Section(L("Куда записывать покупки")) {
@@ -76,13 +75,15 @@ struct CardLinkScreen: View {
                         LabeledContent(L("Новый счёт"), value: "\(account.name) · \(account.currency)")
                     }
                     Button(created == nil ? L("Создать счёт…") : L("Создать другой счёт…")) { creating = true }
-                } footer: { Text(L("Счёт появится в разделе «Счета».")) }
+                        .listRowBackground(choiceBackground)
+                }
             case .existing:
                 Section {
                     Picker(L("Счёт"), selection: $selected) {
                         Text(L("Не выбран")).tag(UUID?.none)
                         ForEach(ordered) { Text("\($0.name) · \($0.currency)").tag(UUID?.some($0.id)) }
                     }
+                    .listRowBackground(choiceBackground)
                 } footer: {
                     if let id = selected, let chosen = store.ledger.account(id), chosen.currency != currency {
                         Text(L("Сумма в \(currency) будет пересчитана в \(chosen.currency) по курсу Visa."))
@@ -90,14 +91,14 @@ struct CardLinkScreen: View {
                 }
             }
             Section {
-                Button(action: link) {
+                Button { account == nil ? flash() : link() } label: {
                     HStack(spacing: 8) {
                         if linking { ProgressView() }
                         Text(L("Привязать"))
                     }
                 }
-                .moraPrimaryRow()
-                .disabled(account == nil || linking)
+                .moraPrimaryRow(ready: account != nil)
+                .disabled(linking)
             } footer: {
                 if let error = cloud.error { Text(L(error)).foregroundStyle(.red) }
             }
@@ -127,6 +128,20 @@ struct CardLinkScreen: View {
             }
             .padding(.vertical, 2)
         } header: { Text(L("Покупка")) }
+    }
+
+    private var choiceBackground: some View { Color.moraCard.overlay(Color.red.opacity(blinking ? 0.24 : 0)) }
+
+    /// Two soft pulses over the account choice.
+    private func flash() {
+        Task { @MainActor in
+            for _ in 0..<2 {
+                withAnimation(.easeInOut(duration: 0.18)) { blinking = true }
+                try? await Task.sleep(for: .milliseconds(230))
+                withAnimation(.easeInOut(duration: 0.3)) { blinking = false }
+                try? await Task.sleep(for: .milliseconds(260))
+            }
+        }
     }
 
     private func row(_ value: Choice, title: String, icon: String) -> some View {

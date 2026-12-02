@@ -30,10 +30,11 @@ struct BankAlertDetailScreen: View {
     @State private var linkingCard = false
     /// Where the same purchase was found again, from the journal.
     var duplicate: String?
-    /// The field the next tapped word goes to. It outlives the keyboard focus, so a tap
-    /// on a word that hides the keyboard still fills the field that was being edited.
+    /// The field the next tapped word goes to. Fields are never typed: a learned format
+    /// reads every value from the words of the message, so they come only from there.
     @State private var target: MessageField?
-    @FocusState private var focus: MessageField?
+    /// What is still missing, briefly highlighted after a tap on an unavailable record button.
+    @State private var blinking: Set<Missing> = []
     /// The words each field came from, by word index.
     @State private var marks: [MessageField: ClosedRange<Int>] = [:]
     @State private var working = false
@@ -51,10 +52,23 @@ struct BankAlertDetailScreen: View {
         serverCard?.account(for: currency).flatMap { store.ledger.account($0) }.flatMap { $0.archived ? nil : $0 }
     }
     private var routesCard: Bool {
-        editable && !learnOnly && senderToken != nil && alert.wallet != true && !alert.income && Locale.isoCurrencyCodeSet.contains(currency)
+        editable && !learnOnly && senderToken != nil && alert.wallet != true && Locale.isoCurrencyCodeSet.contains(currency)
     }
-    /// A purchase of a card without an account would come back as "New card": choose one first.
+    /// A purchase of a card without an account would come back as "New card": choose one
+    /// first. A refund or deposit needs the account it goes to as well.
     private var needsCard: Bool { routesCard && routedAccount == nil }
+
+    enum Missing: Hashable { case field(MessageField), account }
+
+    /// What still keeps the message from being recorded, in screen order.
+    private var missing: [Missing] {
+        var result: [Missing] = []
+        if alert.parsed == nil { result.append(.field(.amount)) }
+        if !learnOnly && !Locale.isoCurrencyCodeSet.contains(currency) { result.append(.field(.currency)) }
+        if alert.merchant.trimmingCharacters(in: .whitespaces).isEmpty { result.append(.field(.merchant)) }
+        if needsCard { result.append(.account) }
+        return result
+    }
     private var words: [(text: String, range: Range<String.Index>)] {
         var result: [(String, Range<String.Index>)] = []
         var start: String.Index?
@@ -81,7 +95,8 @@ struct BankAlertDetailScreen: View {
             if !alert.text.isEmpty {
                 Section {
                     if editable {
-                        WordFlow(words: words.map(\.text), colors: wordColors) { tap($0) }
+                        WordFlow(words: words.map(\.text), colors: wordColors, strong: target.flatMap { marks[$0] },
+                                 usable: target.map { field in Set(words.indices.filter { fits($0, field) }) }) { tap($0) }
                     } else {
                         Text(alert.text).font(.callout).textSelection(.enabled)
                     }
@@ -93,10 +108,10 @@ struct BankAlertDetailScreen: View {
             }
             Section {
                 if editable {
-                    amountRow
-                    field(.currency, L("Валюта"), placeholder: "USD", text: $alert.currency).textInputAutocapitalization(.characters)
-                    field(.merchant, L("Продавец"), placeholder: L("Название в операции"), text: $alert.merchant)
-                    field(.card, L("Карта, последние 4 цифры"), placeholder: "1234", text: $alert.cardLast4).keyboardType(.numberPad)
+                    pickRow(.amount, L("Сумма"), value: alert.amount)
+                    pickRow(.currency, L("Валюта"), value: alert.currency) { currencyMenu }
+                    pickRow(.merchant, L("Продавец"), value: alert.merchant)
+                    pickRow(.card, L("Карта, последние 4 цифры"), value: alert.cardLast4)
                     Toggle(L("Возврат или зачисление"), isOn: $alert.income)
                 } else {
                     LabeledContent(L("Сумма"), value: alert.amount.isEmpty ? "—" : alert.amount)
@@ -104,27 +119,22 @@ struct BankAlertDetailScreen: View {
                     LabeledContent(L("Продавец"), value: alert.merchant.isEmpty ? "—" : alert.merchant)
                     LabeledContent(L("Карта"), value: alert.card)
                 }
-            } header: { Text(L("Что прочитала Mora")) } footer: {
-                if editable {
-                    Text(L("Так будет записана операция: сумма и валюта покупки, продавец — её название, по карте выбирается счёт. Сумма берётся только из текста: иначе формат не узнает её в следующих сообщениях."))
-                }
-            }
+            } header: { Text(L("Что прочитала Mora")) }
             if routesCard { cardSection }
             if editable {
                 Section {
-                    Button(action: confirm) {
+                    // Always tappable: while something is missing a tap highlights it instead.
+                    Button { missing.isEmpty ? confirm() : flash(missing) } label: {
                         Label(L(learnOnly ? "Запомнить формат" : "Записать и запомнить формат"), systemImage: "checkmark.circle")
                     }
-                    .moraPrimaryRow()
-                    .disabled(needsCard || alert.parsed == nil || alert.merchant.trimmingCharacters(in: .whitespaces).isEmpty)
-                } footer: {
-                    Text(L("Формат запоминается, только если сумма и продавец взяты из текста сообщения."))
-                }
-                if !learnOnly {
-                    Section {
+                    .moraPrimaryRow(ready: missing.isEmpty)
+                    if !learnOnly {
                         Button(role: .destructive) { Task { await BankAlertDelivery.shared.skip(alert.id); dismiss() } } label: {
-                            Label(L("Не учитывать"), systemImage: "minus.circle")
+                            Text(L("Не учитывать")).frame(maxWidth: .infinity)
                         }
+                        .buttonStyle(.borderless)
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
                     }
                 }
             }
@@ -161,7 +171,6 @@ struct BankAlertDetailScreen: View {
                 alert.merchant = alert.merchant.replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
             }
         }
-        .onChange(of: focus) { _, field in if let field { target = field } }
         .navigationDestination(isPresented: $linkingCard) {
             if let token = senderToken {
                 CardLinkScreen(card: alert.card, target: serverCard.map { .card($0.id) } ?? .label(token: token, name: alert.card),
@@ -182,56 +191,95 @@ struct BankAlertDetailScreen: View {
                 Button(L("Изменить счёт")) { linkingCard = true }
             } else {
                 Button(L("Выбрать или создать счёт")) { linkingCard = true }
+                    .listRowBackground(missingBackground(blinking.contains(.account)))
             }
-        } header: { Text("\(alert.card) · \(currency)") } footer: {
-            Text(L("Покупки этой картой в \(currency) будут записываться на этот счёт. Для других валют Mora спросит отдельно."))
-        }
+        } header: { Text("\(alert.card) · \(currency)") }
     }
 
-    /// The amount is never typed: a learned format finds it by the words of the text, so
-    /// the row only chooses the field, and a tapped number fills it.
-    private var amountRow: some View {
-        Button {
-            focus = nil
-            target = .amount
+    /// A field of the purchase. Tapping it makes it the one the next word goes to; tapping
+    /// it again lets it go. The chosen field shows its name in its color, a hint under it
+    /// and its value framed, and words that cannot fill it are dimmed above.
+    private func pickRow(_ field: MessageField, _ title: String, value: String,
+                         @ViewBuilder accessory: () -> some View = { EmptyView() }) -> some View {
+        let active = target == field
+        return HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Button {
+                withAnimation(.easeOut(duration: 0.2)) { target = active ? nil : field }
+            } label: {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(alignment: .firstTextBaseline, spacing: 12) {
+                        HStack(spacing: 8) {
+                            Circle().fill(field.color).frame(width: 8, height: 8)
+                            Text(title).fontWeight(active ? .semibold : .regular).foregroundStyle(active ? field.color : .primary)
+                        }
+                        .fixedSize()
+                        Spacer(minLength: 8)
+                        Text(value.isEmpty ? L("Выберите в тексте") : value)
+                            .foregroundStyle(value.isEmpty ? .secondary : .primary)
+                            .multilineTextAlignment(.trailing)
+                            .padding(.horizontal, active ? 8 : 0).padding(.vertical, active ? 3 : 0)
+                            .background(active ? field.color.opacity(0.16) : .clear, in: RoundedRectangle(cornerRadius: 7))
+                            .overlay { if active { RoundedRectangle(cornerRadius: 7).strokeBorder(field.color, lineWidth: 1.5) } }
+                    }
+                    // Under the whole row, so it never narrows the value.
+                    if active { Text(L("Нажмите слово в тексте")).font(.caption).foregroundStyle(field.color).padding(.leading, 16) }
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.borderless)
+            .tint(.primary)
+            accessory()
+        }
+        .listRowBackground(missingBackground(blinking.contains(.field(field))))
+        .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
+    }
+
+    /// The currency is a code from the text or one chosen from the list.
+    private var currencyMenu: some View {
+        Menu {
+            Picker(L("Валюта"), selection: Binding(get: { currency }, set: { chooseCurrency($0) })) {
+                ForEach(currencyChoices, id: \.self) { Text($0).tag($0) }
+            }
         } label: {
-            LabeledContent {
-                Text(alert.amount.isEmpty ? L("Выберите в тексте") : alert.amount)
-                    .foregroundStyle(alert.amount.isEmpty ? .secondary : .primary)
-            } label: { fieldLabel(.amount, L("Сумма")) }
+            Image(systemName: "chevron.up.chevron.down").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
+                .frame(width: 24, height: 24).contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .listRowBackground(rowBackground(.amount))
-        .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
+        .buttonStyle(.borderless)
     }
 
-    /// A field with its name always visible: a placeholder alone disappears once the field is filled.
-    private func field(_ field: MessageField, _ title: String, placeholder: String, text: Binding<String>) -> some View {
-        // Not LabeledContent: there a long merchant scrolled inside one line or pushed the
-        // label out. Here the field wraps and the row grows with it.
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
-            fieldLabel(field, title).fixedSize()
-            TextField(placeholder, text: text, axis: .vertical).multilineTextAlignment(.trailing)
-                .lineLimit(1...5)
-                .focused($focus, equals: field)
-        }
-        .listRowBackground(rowBackground(field))
-        // A long value (the merchant) made iOS draw that row's separator from the cell
-        // edge; every field's separator starts at its label.
-        .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
+    /// The message's code, the account currencies, then common ones.
+    private var currencyChoices: [String] {
+        let accounts = store.ledger.accounts.filter { !$0.archived }.map(\.currency)
+        let common = ["USD", "EUR", "RSD", "RUB", "GBP", "CHF", "TRY", "GEL", "KZT", "JPY", "CNY"]
+        var result: [String] = []
+        for code in [currency] + accounts + [Locale.current.currency?.identifier ?? ""] + common
+        where Locale.isoCurrencyCodeSet.contains(code) && !result.contains(code) { result.append(code) }
+        return result
     }
 
-    private func fieldLabel(_ field: MessageField, _ title: String) -> some View {
-        HStack(spacing: 8) {
-            Circle().fill(field.color).frame(width: 8, height: 8)
-            Text(title)
-        }
-        .layoutPriority(1)
+    private func chooseCurrency(_ code: String) {
+        alert.currency = code
+        // A code that is a word of the text stays marked there; another one comes from the list only.
+        marks[.currency] = words.indices.first { bare(words[$0].text).uppercased() == code }.map { $0...$0 }
+        updateAmountText()
     }
 
-    /// The field that takes the next tapped word is tinted with its color.
-    private func rowBackground(_ field: MessageField) -> some View {
-        Color.moraCard.overlay(target == field ? field.color.opacity(0.16) : .clear)
+    /// A row's background: a soft red pulse while it is what keeps the message from being recorded.
+    private func missingBackground(_ on: Bool) -> some View {
+        Color.moraCard.overlay(Color.red.opacity(on ? 0.24 : 0))
+    }
+
+    /// Two soft pulses over what is missing.
+    private func flash(_ items: [Missing]) {
+        target = nil
+        Task { @MainActor in
+            for _ in 0..<2 {
+                withAnimation(.easeInOut(duration: 0.18)) { blinking = Set(items) }
+                try? await Task.sleep(for: .milliseconds(230))
+                withAnimation(.easeInOut(duration: 0.3)) { blinking = [] }
+                try? await Task.sleep(for: .milliseconds(260))
+            }
+        }
     }
 
     private var wordColors: [Int: Color] {
@@ -245,9 +293,23 @@ struct BankAlertDetailScreen: View {
     /// A word without the punctuation around it: "RSD." → "RSD".
     private func bare(_ word: String) -> String { word.trimmingCharacters(in: .punctuationCharacters.union(.symbols)) }
 
+    /// Whether a word can fill a field: a number, a currency code, a card number; any word
+    /// can be part of the merchant.
+    private func fits(_ index: Int, _ field: MessageField) -> Bool {
+        let word = words[index].text
+        switch field {
+        case .amount: return BankMessage.number(inWord: word) != nil
+        case .currency:
+            let code = bare(word).uppercased()
+            return code.count == 3 && Locale.isoCurrencyCodeSet.contains(code) || BankMessage.amount(in: word)?.currency != nil
+        case .merchant: return true
+        case .card: return word.filter(\.isNumber).count >= 4
+        }
+    }
+
     /// A tapped word fills the chosen field when it fits it; before a field is chosen a tap does nothing.
     private func tap(_ index: Int) {
-        guard let target else { return }
+        guard let target, fits(index, target) else { return }
         let all = words
         let word = all[index].text
         switch target {
@@ -259,8 +321,8 @@ struct BankAlertDetailScreen: View {
             if let found = BankMessage.amount(in: word), let code = found.currency { alert.currency = code; marks[.currency] = index...index }
             updateAmountText()
         case .currency:
-            let code = bare(word).uppercased()
-            guard code.count == 3, Locale.isoCurrencyCodeSet.contains(code) else { return }
+            var code = bare(word).uppercased()
+            if !(code.count == 3 && Locale.isoCurrencyCodeSet.contains(code)), let symbol = BankMessage.amount(in: word)?.currency { code = symbol }
             alert.currency = code
             marks[.currency] = index...index
             updateAmountText()
@@ -333,7 +395,7 @@ struct BankAlertDetailScreen: View {
     }
 
     private func confirm() {
-        focus = nil
+        target = nil
         working = true
         Task {
             let learned = await BankAlertDelivery.shared.confirm(alert, sending: WalletSender.current() != nil)
@@ -349,15 +411,23 @@ private struct WordFlow: View {
     let words: [String]
     /// The color of the field each word went to.
     let colors: [Int: Color]
+    /// The words of the field being filled, drawn stronger.
+    let strong: ClosedRange<Int>?
+    /// Words that can fill the field being filled; the others are dimmed. Nil while no field is chosen.
+    let usable: Set<Int>?
     let tap: (Int) -> Void
 
     var body: some View {
         FlowLayout(spacing: 4) {
             ForEach(Array(words.enumerated()), id: \.offset) { index, word in
+                let isStrong = strong?.contains(index) == true
                 Text(word).font(.callout)
                     .padding(.horizontal, 5).padding(.vertical, 3)
-                    .background(colors[index].map { $0.opacity(0.32) } ?? Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 5))
-                    .overlay { colors[index].map { RoundedRectangle(cornerRadius: 5).strokeBorder($0.opacity(0.8), lineWidth: 1) } }
+                    .background(colors[index].map { $0.opacity(isStrong ? 0.5 : 0.28) } ?? Color.secondary.opacity(0.08),
+                                in: RoundedRectangle(cornerRadius: 5))
+                    .overlay { colors[index].map { RoundedRectangle(cornerRadius: 5).strokeBorder($0.opacity(isStrong ? 1 : 0.7), lineWidth: isStrong ? 1.5 : 1) } }
+                    .opacity(usable.map { $0.contains(index) ? 1 : 0.3 } ?? 1)
+                    .animation(.easeOut(duration: 0.2), value: usable)
                     .onTapGesture { tap(index) }
             }
         }

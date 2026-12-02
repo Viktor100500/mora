@@ -1,5 +1,16 @@
 # Changelog
 
+## iPhone 1.1.3 — 2026-12-02
+
+iPhone 1.1.3 (build 87)
+
+- "What Mora Read" never opens the keyboard: every value comes from the words of the message. Currency can also be chosen from a list (the message's code, account currencies, common ones).
+- The field being filled shows its name in its color, a "Tap a word in the text" hint under the row and its value framed; words that cannot fill it are dimmed. Tapping the field again lets it go.
+- "Record and Remember Format" is always tappable: while something is missing (amount, currency, merchant, the card's account) a tap softly pulses what is missing. It turns green with a short fade once everything is there. "Don't count" sits right under it again; "Delete from Journal" stays apart.
+- A refund or deposit also needs the account of its card in its currency before it is recorded.
+- The card link screen labels its sections in one style: Purchase, Purchase card, Where to record purchases. "Link" pulses the account choice when tapped before an account is chosen.
+- Explanations that repeated what the screen shows are gone from the bank message and card link screens; only the hint on filling fields from words stays.
+
 ## iPhone 1.1.2 — 2026-12-02
 
 iPhone 1.1.2 (build 86)

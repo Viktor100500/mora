@@ -116,25 +116,38 @@ func replaceOrAppend<T: Identifiable>(_ value: T, in items: inout [T]) where T.I
 
 // MARK: Primary action
 
-/// The main action of a screen: a full-width green capsule. When the action is not
-/// available yet it turns gray with dimmed text, so it never reads as an active row.
+/// The main action of a screen: a full-width green capsule. While the action is not
+/// available it is gray with dimmed text, so it never reads as an active row.
+///
+/// `ready` keeps the button tappable while it looks unavailable, so the screen can show
+/// what is missing; without it the button follows `.disabled`. Between the two looks it
+/// changes with a short fade.
 struct MoraPrimaryButtonStyle: ButtonStyle {
+    var ready: Bool?
     @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
+        let active = isEnabled && ready != false
         configuration.label
             .font(.body.weight(.semibold))
-            .foregroundStyle(isEnabled ? Color(uiColor: .systemBackground) : Color.secondary)
+            .foregroundStyle(active ? Color(uiColor: .systemBackground) : Color.secondary)
             .frame(maxWidth: .infinity, minHeight: 50)
             .padding(.horizontal, 16)
             // 1 pt off the List cell's bounds: touching them, the capsule lost its rounding.
             .padding(1)
-            // Its own layer, redrawn whole: recolored in place, the capsule's antialiased
-            // edge blended over the previous color and kept a one-pixel green rim after
-            // the button became disabled.
-            .background { Capsule().fill(isEnabled ? Color.moraGreen : Color.moraCard).padding(1).drawingGroup() }
+            // Its own layer, redrawn whole: drawn in place, the capsule's antialiased edge
+            // blended over the previous color and kept a one-pixel green rim.
+            .background {
+                ZStack {
+                    Capsule().fill(Color.moraCard)
+                    Capsule().fill(Color.moraGreen).opacity(active ? 1 : 0)
+                }
+                .padding(1)
+                .drawingGroup()
+            }
             .opacity(configuration.isPressed ? 0.75 : 1)
             .contentShape(Capsule())
+            .animation(.easeOut(duration: 0.25), value: active)
     }
 }
 
@@ -144,8 +157,8 @@ extension ButtonStyle where Self == MoraPrimaryButtonStyle {
 
 extension View {
     /// A primary button as a List row of its own: no cell background, insets or separator.
-    func moraPrimaryRow() -> some View {
-        buttonStyle(.moraPrimary)
+    func moraPrimaryRow(ready: Bool? = nil) -> some View {
+        buttonStyle(MoraPrimaryButtonStyle(ready: ready))
             .listRowInsets(EdgeInsets())
             .listRowBackground(Color.clear)
             .listRowSeparator(.hidden)
