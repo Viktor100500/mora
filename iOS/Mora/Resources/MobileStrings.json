@@ -615,5 +615,8 @@
   "Карта ещё не привязана к счёту: без этого покупка снова придёт на проверку как новая карта.": "This card is not linked to an account yet. Without it, the purchase comes back for review as a new card.",
   "Выбрать или создать счёт": "Choose or Create Account",
   "Карта {0}": "Card {0}",
-  "Покупка в валюте отдельного счёта карты спишется с него, остальные — с основного счёта с пересчётом.": "A purchase in the currency of one of the card's separate accounts is debited there; others go to the main account with conversion."
+  "Покупка в валюте отдельного счёта карты спишется с него, остальные — с основного счёта с пересчётом.": "A purchase in the currency of one of the card's separate accounts is debited there; others go to the main account with conversion.",
+  "Карта, последние 4 цифры": "Card, last 4 digits",
+  "Название в операции": "Name in the transaction",
+  "Так будет записана операция: сумма и валюта покупки, продавец — её название, по карте выбирается счёт. Поля можно исправить.": "This is how the transaction is recorded: the purchase amount and currency, the merchant as its name, and the card picks the account. You can correct any field."
 }

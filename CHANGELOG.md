@@ -1,5 +1,11 @@
 # Changelog
 
+## iPhone 1.0.78 — 2026-12-01
+
+iPhone 1.0.78 (build 79) · Mac unchanged
+
+- "What Mora Read" in a bank message labels each field with its role in the transaction (Amount, Currency, Merchant, Card, last 4 digits) instead of a placeholder that disappears once filled. A long merchant wraps. A footer explains how the fields become the transaction.
+
 ## iPhone 1.0.77 · Mac 1.7.30 · Cloud — 2026-12-01
 
 iPhone 1.0.77 (build 78) · Mac 1.7.30 (build 109) · cloud migration `one_purchase_many_sources`

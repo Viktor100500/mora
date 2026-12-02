@@ -63,10 +63,10 @@ struct BankAlertDetailScreen: View {
             }
             Section {
                 if editable {
-                    TextField(L("Сумма"), text: $alert.amount).keyboardType(.decimalPad)
-                    TextField(L("Валюта, например USD"), text: $alert.currency).textInputAutocapitalization(.characters)
-                    TextField(L("Продавец"), text: $alert.merchant)
-                    TextField(L("Последние 4 цифры карты"), text: $alert.cardLast4).keyboardType(.numberPad)
+                    field(L("Сумма"), placeholder: "0.00", text: $alert.amount).keyboardType(.decimalPad)
+                    field(L("Валюта"), placeholder: "USD", text: $alert.currency).textInputAutocapitalization(.characters)
+                    field(L("Продавец"), placeholder: L("Название в операции"), text: $alert.merchant)
+                    field(L("Карта, последние 4 цифры"), placeholder: "1234", text: $alert.cardLast4).keyboardType(.numberPad)
                     Toggle(L("Возврат или зачисление"), isOn: $alert.income)
                 } else {
                     LabeledContent(L("Сумма"), value: alert.amount.isEmpty ? "—" : alert.amount)
@@ -74,7 +74,11 @@ struct BankAlertDetailScreen: View {
                     LabeledContent(L("Продавец"), value: alert.merchant.isEmpty ? "—" : alert.merchant)
                     LabeledContent(L("Карта"), value: alert.card)
                 }
-            } header: { Text(L("Что прочитала Mora")) }
+            } header: { Text(L("Что прочитала Mora")) } footer: {
+                if editable {
+                    Text(L("Так будет записана операция: сумма и валюта покупки, продавец — её название, по карте выбирается счёт. Поля можно исправить."))
+                }
+            }
             if routesCard { cardSection }
             if editable {
                 Section {
@@ -148,6 +152,13 @@ struct BankAlertDetailScreen: View {
             }
         } header: { Text(L("Карта \(alert.card)")) } footer: {
             Text(L("Покупка в валюте отдельного счёта карты спишется с него, остальные — с основного счёта с пересчётом."))
+        }
+    }
+
+    /// A field with its name always visible: a placeholder alone disappears once the field is filled.
+    private func field(_ title: String, placeholder: String, text: Binding<String>) -> some View {
+        LabeledContent(title) {
+            TextField(placeholder, text: text, axis: .vertical).multilineTextAlignment(.trailing)
         }
     }
 
