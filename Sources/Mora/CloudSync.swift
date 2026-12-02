@@ -365,6 +365,11 @@ final class CloudSync: ObservableObject {
         guard let settings, let checkpointURL else { throw CloudAPIError.invalidResponse }
         try await write(Checkpoint(projectURL: settings.configuration.projectURL, userID: settings.userID, envelope: envelope), to: checkpointURL)
     }
+    /// The last snapshot both sides agreed on. Server replies that commit one change
+    /// (a Wallet booking or import) do not contain local edits not yet uploaded, so they
+    /// must be merged against this snapshot, never against a fresh disk read: otherwise
+    /// an unsent edit, such as an automatic category, looks older than the reply.
+    private func acknowledgedSnapshot() async throws -> Ledger { try await checkpoint().envelope.snapshot }
     private func checkpoint() async throws -> Checkpoint {
         guard let settings, let checkpointURL else { throw CloudAPIError.invalidResponse }
         let cp = try await BackgroundWork.shared.perform {
@@ -529,14 +534,14 @@ final class CloudSync: ObservableObject {
                     }) else { continue }
                 showSyncProgress()
                 // The editor may have changed local data while the quote was loading.
-                let current = try await diskLedger()
+                let current = try await diskLedger(), base = try await acknowledgedSnapshot()
                 let value = try await BackgroundWork.shared.perform { try WalletReviewDraft.transaction(transaction, for: capture, in: current) }
                 let envelope: CloudEnvelope = try await rpc("mora_review_capture",
                     ReviewBody(p_household_id: id, p_capture_id: capture.id, p_transaction: value))
                 guard envelope.household_id == id else { throw CloudAPIError.invalidResponse }
                 try await BackgroundWork.shared.perform { try envelope.snapshot.validate() }
                 let url = store.fileURL
-                _ = try await BackgroundWork.shared.perform { try LedgerFile.applyCloud(envelope.snapshot, at: url, mergeAgainst: current) }
+                _ = try await BackgroundWork.shared.perform { try LedgerFile.applyCloud(envelope.snapshot, at: url, mergeAgainst: base) }
                 try await saveCheckpoint(envelope)
                 await store.reloadFromDisk()
                 stagedPending?.removeAll { $0.id == capture.id }
@@ -566,10 +571,11 @@ final class CloudSync: ObservableObject {
             transaction.importBatchID == nil && !previouslyBatched.contains(transaction.id) &&
                 transaction.externalID == "wallet:" + transaction.id.uuidString.lowercased()
         }) else { return }
+        let base = try await acknowledgedSnapshot()
         let result: WalletImportResult = try await rpc("mora_collect_wallet_import", HouseholdBody(p_household_id: id))
         guard result.envelope.household_id == id else { throw CloudAPIError.invalidResponse }
         let url = store.fileURL
-        _ = try await BackgroundWork.shared.perform { try LedgerFile.applyCloud(result.envelope.snapshot, at: url, mergeAgainst: local, recordWalletImport: result.batch_id) }
+        _ = try await BackgroundWork.shared.perform { try LedgerFile.applyCloud(result.envelope.snapshot, at: url, mergeAgainst: base, recordWalletImport: result.batch_id) }
         try await saveCheckpoint(result.envelope)
         await store.reloadFromDisk()
         if let batchID = result.batch_id {
@@ -743,7 +749,7 @@ final class CloudSync: ObservableObject {
         await operation {
             guard let id = self.householdID, let store = self.store else { throw CloudAPIError.unauthorized }
             try await self.syncNow()
-            let local = try await self.diskLedger()
+            let local = try await self.diskLedger(), base = try await self.acknowledgedSnapshot()
             let value = try await BackgroundWork.shared.perform {
                 var reviewed = transaction
                 if reviewed.categoryID == nil && reviewed.kind != .transfer { reviewed.categoryID = local.suggestedCategory(merchant: reviewed.merchant, kind: reviewed.kind) }
@@ -759,7 +765,7 @@ final class CloudSync: ObservableObject {
             guard envelope.household_id == id else { throw CloudAPIError.invalidResponse }
             try await BackgroundWork.shared.perform { try envelope.snapshot.validate() }
             let url = store.fileURL
-            _ = try await BackgroundWork.shared.perform { try LedgerFile.applyCloud(envelope.snapshot, at: url, mergeAgainst: local) }
+            _ = try await BackgroundWork.shared.perform { try LedgerFile.applyCloud(envelope.snapshot, at: url, mergeAgainst: base) }
             try await self.saveCheckpoint(envelope)
             await store.reloadFromDisk()
             if current.awaitsCardLink { try await self.loadWalletCards(id); self.nextAttempt = .distantPast }

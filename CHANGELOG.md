@@ -1,5 +1,11 @@
 # Changelog
 
+## iPhone 1.0.80 · Mac 1.7.32 — 2026-12-01
+
+iPhone 1.0.80 (build 81) · Mac 1.7.32 (build 111)
+
+- A category assigned while synchronization is booking or collecting Wallet purchases is no longer erased by the server's reply. Booking, import collection and purchase review now merge the reply against the last snapshot confirmed by the cloud instead of a fresh read of local data, so edits not yet uploaded (an automatic category, a manual change) stay and are uploaded by the next synchronization.
+
 ## iPhone 1.0.79 · Mac 1.7.31 · Cloud — 2026-12-01
 
 iPhone 1.0.79 (build 80) · Mac 1.7.31 (build 110) · cloud migration `card_currency_routes`

@@ -718,6 +718,73 @@ final class CloudSyncTests: XCTestCase {
         withExtendedLifetime((ledgerObservation, pendingObservation)) {}
     }
 
+    /// The background categorizer writes while Wallet booking waits for a quote. The
+    /// server's reply does not contain that unsent edit yet, so merging against a fresh
+    /// disk read would treat the server's old empty category as newer and erase it.
+    func testCategoryAssignedDuringWalletBookingSurvivesTheServerReply() async throws {
+        defer { try? cleanup() }
+        var ledger = Ledger.empty
+        ledger.accounts = [Account(name: "EUR test", currency: "EUR")]
+        let first = UUID(), second = UUID()
+        let decoder = JSONDecoder(); decoder.dateDecodingStrategy = .iso8601
+        let encoder = JSONEncoder(); encoder.dateEncodingStrategy = .iso8601
+        func capture(_ id: UUID, merchant: String) throws -> CloudCapture {
+            let data = try JSONSerialization.data(withJSONObject: ["id": id.uuidString,
+                "merchant": merchant, "amount": "$10", "currency": "USD",
+                "account_id": ledger.accounts[0].id.uuidString, "date": "2026-10-23T12:00:00Z", "label": "Test phone"])
+            return try decoder.decode(CloudCapture.self, from: data)
+        }
+        var remaining = try [capture(first, merchant: "Test bistro"), capture(second, merchant: "Test shop")]
+        let dining = ledger.categories.first { $0.name == "Кафе и рестораны" }!.id
+        var quoteCalls = 0
+        try await prepare(ledger: ledger, walletRate: { amount, from, to, date in
+            quoteCalls += 1
+            if quoteCalls == 2 {
+                // The categorizer assigns the first, already booked purchase.
+                await self.store.update { ledger in
+                    let index = ledger.transactions.firstIndex { $0.merchant == "Test bistro" }!
+                    ledger.transactions[index].categoryID = dining
+                }
+            }
+            return CardConversion(originalAmount: amount, originalCurrency: from, accountCurrency: to, rate: 1, date: date)
+        })
+        var remote = CloudMerge.shared(store.ledger), version = 1
+        func envelope() throws -> Data {
+            let snapshot = String(decoding: try encoder.encode(remote), as: UTF8.self)
+            return Data("{\"household_id\":\"\(householdID)\",\"name\":\"Test\",\"version\":\(version),\"snapshot\":\(snapshot)}".utf8)
+        }
+        struct Review: Decodable { let p_capture_id: UUID; let p_transaction: FinanceCore.Transaction }
+        struct Save: Decodable { let p_snapshot: Ledger }
+        SyncStubProtocol.handler = { request in
+            switch request.url!.lastPathComponent {
+            case "mora_get_status": return (200, Data("{\"version\":\(version),\"pending_count\":\(remaining.count)}".utf8))
+            case "mora_get_household": return (200, try envelope())
+            case "mora_save_household":
+                remote = try decoder.decode(Save.self, from: SyncStubProtocol.requestBody(request)).p_snapshot
+                version += 1
+                return (200, Data("true".utf8))
+            case "mora_review_capture":
+                let body = try decoder.decode(Review.self, from: SyncStubProtocol.requestBody(request))
+                remote.transactions.append(body.p_transaction)
+                let reviewedID = body.p_capture_id
+                remaining.removeAll { @Sendable in $0.id == reviewedID }
+                version += 1
+                return (200, try envelope())
+            case "mora_collect_wallet_import":
+                return (200, try walletImportResponse(&remote, version: &version, householdID: self.householdID))
+            default: return (200, try encoder.encode(remaining))
+            }
+        }
+        await cloud.synchronize(inBackground: true)
+        XCTAssertNil(cloud.error)
+        XCTAssertEqual(quoteCalls, 2)
+        XCTAssertEqual(store.ledger.transactions.count, 2)
+        XCTAssertEqual(store.ledger.transactions.first { $0.merchant == "Test bistro" }?.categoryID, dining)
+        // The next synchronization uploads the preserved category.
+        await cloud.synchronize(inBackground: true)
+        XCTAssertEqual(remote.transactions.first { $0.merchant == "Test bistro" }?.categoryID, dining)
+    }
+
     func testFailedBatchReleasesPresentationAndDoesNotReportSuccess() async throws {
         defer { try? cleanup() }
         try await prepare()
