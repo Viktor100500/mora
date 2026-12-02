@@ -1,5 +1,15 @@
 # Changelog
 
+## iPhone 1.1.2 — 2026-12-02
+
+iPhone 1.1.2 (build 86)
+
+- A bank message in a new format fills any field from its words: tap a field in "What Mora Read", then a word. Amount takes a number, Currency a three-letter code, Merchant one or more words in a row (a word outside the run extends it, an end word drops off), Card the last four digits of a card number. A tap before a field is chosen does nothing.
+- Each word is colored by the field it went to (amount green, currency blue, merchant orange, card purple), starting with what Mora read, and each field shows the same color. The field being filled is tinted.
+- The amount is no longer typed: a learned format finds it by the words of the text, so a typed number could never match. Amount and currency picked next to each other are learned as one piece, as "1.639,00 RSD".
+- A long merchant wraps in its field instead of scrolling inside one line, and a merchant across a line break of the message reads as one line.
+- The keyboard closes with a tap anywhere outside a text field, on every screen and sheet, including the number pads that have no Return key.
+
 ## iPhone 1.1.1 — 2026-12-02
 
 iPhone 1.1.1 (build 85)

@@ -19,6 +19,7 @@ struct MoraApp: App {
         WindowGroup {
             RootView()
                 .moraListMetrics()
+                .background(KeyboardDismissal())
                 .environmentObject(store)
                 .environmentObject(cloud)
                 .environmentObject(router)

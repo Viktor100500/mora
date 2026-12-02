@@ -1,8 +1,24 @@
 import SwiftUI
 import FinanceCore
 
+/// A field of a purchase that words of a bank message can fill.
+enum MessageField: CaseIterable {
+    case amount, currency, merchant, card
+
+    /// The color of the field's dot and of the words it was filled from.
+    var color: Color {
+        switch self {
+        case .amount: .token("green")
+        case .currency: .token("blue")
+        case .merchant: .token("orange")
+        case .card: .token("purple")
+        }
+    }
+}
+
 /// One message: its text, the fields Mora read and, for a new format, the check
-/// that teaches Mora the format. The merchant is picked by tapping words of the text.
+/// that teaches Mora the format. A field is filled by choosing it and then tapping
+/// words of the text; each word is colored by the field it went to.
 struct BankAlertDetailScreen: View {
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var cloud: CloudSync
@@ -14,7 +30,12 @@ struct BankAlertDetailScreen: View {
     @State private var linkingCard = false
     /// Where the same purchase was found again, from the journal.
     var duplicate: String?
-    @State private var selection: ClosedRange<Int>?
+    /// The field the next tapped word goes to. It outlives the keyboard focus, so a tap
+    /// on a word that hides the keyboard still fills the field that was being edited.
+    @State private var target: MessageField?
+    @FocusState private var focus: MessageField?
+    /// The words each field came from, by word index.
+    @State private var marks: [MessageField: ClosedRange<Int>] = [:]
     @State private var working = false
     @State private var result: String?
 
@@ -60,20 +81,22 @@ struct BankAlertDetailScreen: View {
             if !alert.text.isEmpty {
                 Section {
                     if editable {
-                        WordFlow(words: words.map(\.text), selection: selection) { tap($0) }
+                        WordFlow(words: words.map(\.text), colors: wordColors) { tap($0) }
                     } else {
                         Text(alert.text).font(.callout).textSelection(.enabled)
                     }
                 } header: { Text(L(alert.source.isEmpty ? "Текст" : alert.source)) } footer: {
-                    if editable { Text(L("Нажмите первое и последнее слово продавца, чтобы выбрать его из текста.")) }
+                    if editable {
+                        Text(L("Нажмите на поле ниже, затем на слово, чтобы заполнить поле. Сумма — число, валюта — код из трёх букв, продавец — одно или несколько слов подряд, карта — номер карты. Цвет слова показывает, в какое поле оно попало."))
+                    }
                 }
             }
             Section {
                 if editable {
-                    field(L("Сумма"), placeholder: "0.00", text: $alert.amount).keyboardType(.decimalPad)
-                    field(L("Валюта"), placeholder: "USD", text: $alert.currency).textInputAutocapitalization(.characters)
-                    field(L("Продавец"), placeholder: L("Название в операции"), text: $alert.merchant)
-                    field(L("Карта, последние 4 цифры"), placeholder: "1234", text: $alert.cardLast4).keyboardType(.numberPad)
+                    amountRow
+                    field(.currency, L("Валюта"), placeholder: "USD", text: $alert.currency).textInputAutocapitalization(.characters)
+                    field(.merchant, L("Продавец"), placeholder: L("Название в операции"), text: $alert.merchant)
+                    field(.card, L("Карта, последние 4 цифры"), placeholder: "1234", text: $alert.cardLast4).keyboardType(.numberPad)
                     Toggle(L("Возврат или зачисление"), isOn: $alert.income)
                 } else {
                     LabeledContent(L("Сумма"), value: alert.amount.isEmpty ? "—" : alert.amount)
@@ -83,7 +106,7 @@ struct BankAlertDetailScreen: View {
                 }
             } header: { Text(L("Что прочитала Mora")) } footer: {
                 if editable {
-                    Text(L("Так будет записана операция: сумма и валюта покупки, продавец — её название, по карте выбирается счёт. Поля можно исправить."))
+                    Text(L("Так будет записана операция: сумма и валюта покупки, продавец — её название, по карте выбирается счёт. Сумма берётся только из текста: иначе формат не узнает её в следующих сообщениях."))
                 }
             }
             if routesCard { cardSection }
@@ -131,6 +154,14 @@ struct BankAlertDetailScreen: View {
         .wrappingTitle(L(alert.wallet == true ? "Уведомление Wallet" : "Сообщение банка"))
         .disabled(working)
         .task { senderToken = WalletSender.current()?.tokenID }
+        .onAppear {
+            if marks.isEmpty { marks = initialMarks() }
+            // A merchant read across a line break of the message shows on one line.
+            if editable, alert.merchant.contains(where: \.isNewline) {
+                alert.merchant = alert.merchant.replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
+            }
+        }
+        .onChange(of: focus) { _, field in if let field { target = field } }
         .navigationDestination(isPresented: $linkingCard) {
             if let token = senderToken {
                 CardLinkScreen(card: alert.card, target: serverCard.map { .card($0.id) } ?? .label(token: token, name: alert.card),
@@ -157,32 +188,152 @@ struct BankAlertDetailScreen: View {
         }
     }
 
-    /// A field with its name always visible: a placeholder alone disappears once the field is filled.
-    private func field(_ title: String, placeholder: String, text: Binding<String>) -> some View {
-        LabeledContent {
-            TextField(placeholder, text: text, axis: .vertical).multilineTextAlignment(.trailing)
+    /// The amount is never typed: a learned format finds it by the words of the text, so
+    /// the row only chooses the field, and a tapped number fills it.
+    private var amountRow: some View {
+        Button {
+            focus = nil
+            target = .amount
         } label: {
-            Text(title).layoutPriority(1)
+            LabeledContent {
+                Text(alert.amount.isEmpty ? L("Выберите в тексте") : alert.amount)
+                    .foregroundStyle(alert.amount.isEmpty ? .secondary : .primary)
+            } label: { fieldLabel(.amount, L("Сумма")) }
         }
+        .buttonStyle(.plain)
+        .listRowBackground(rowBackground(.amount))
+        .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
+    }
+
+    /// A field with its name always visible: a placeholder alone disappears once the field is filled.
+    private func field(_ field: MessageField, _ title: String, placeholder: String, text: Binding<String>) -> some View {
+        // Not LabeledContent: there a long merchant scrolled inside one line or pushed the
+        // label out. Here the field wraps and the row grows with it.
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            fieldLabel(field, title).fixedSize()
+            TextField(placeholder, text: text, axis: .vertical).multilineTextAlignment(.trailing)
+                .lineLimit(1...5)
+                .focused($focus, equals: field)
+        }
+        .listRowBackground(rowBackground(field))
         // A long value (the merchant) made iOS draw that row's separator from the cell
         // edge; every field's separator starts at its label.
         .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
     }
 
+    private func fieldLabel(_ field: MessageField, _ title: String) -> some View {
+        HStack(spacing: 8) {
+            Circle().fill(field.color).frame(width: 8, height: 8)
+            Text(title)
+        }
+        .layoutPriority(1)
+    }
+
+    /// The field that takes the next tapped word is tinted with its color.
+    private func rowBackground(_ field: MessageField) -> some View {
+        Color.moraCard.overlay(target == field ? field.color.opacity(0.16) : .clear)
+    }
+
+    private var wordColors: [Int: Color] {
+        var colors: [Int: Color] = [:]
+        for field in MessageField.allCases { marks[field].map { for index in $0 { colors[index] = field.color } } }
+        return colors
+    }
+
+    // MARK: Words to fields
+
+    /// A word without the punctuation around it: "RSD." → "RSD".
+    private func bare(_ word: String) -> String { word.trimmingCharacters(in: .punctuationCharacters.union(.symbols)) }
+
+    /// A tapped word fills the chosen field when it fits it; before a field is chosen a tap does nothing.
     private func tap(_ index: Int) {
-        if let current = selection, current.count == 1, index > current.lowerBound { selection = current.lowerBound...index }
-        else { selection = index...index }
-        guard let range = selection else { return }
+        guard let target else { return }
         let all = words
-        let text = String(alert.text[all[range.lowerBound].range.lowerBound..<all[range.upperBound].range.upperBound])
-        alert.merchantText = text
-        alert.merchant = text.trimmingCharacters(in: CharacterSet(charactersIn: " .,:-\"'«»"))
+        let word = all[index].text
+        switch target {
+        case .amount:
+            guard let value = BankMessage.number(inWord: word) else { return }
+            alert.amount = Money.plain(value)
+            marks[.amount] = index...index
+            // A symbol in the same word ("$5.45") is its currency.
+            if let found = BankMessage.amount(in: word), let code = found.currency { alert.currency = code; marks[.currency] = index...index }
+            updateAmountText()
+        case .currency:
+            let code = bare(word).uppercased()
+            guard code.count == 3, Locale.isoCurrencyCodeSet.contains(code) else { return }
+            alert.currency = code
+            marks[.currency] = index...index
+            updateAmountText()
+        case .merchant:
+            marks[.merchant] = merchantRange(marks[.merchant], tapping: index)
+            if let range = marks[.merchant] {
+                let text = String(alert.text[all[range.lowerBound].range.lowerBound..<all[range.upperBound].range.upperBound])
+                alert.merchantText = text
+                // Words of the merchant may span a line break of the message; the name is one line.
+                alert.merchant = BankMessage.cleanMerchant(text.replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression))
+            } else {
+                alert.merchantText = ""; alert.merchant = ""
+            }
+        case .card:
+            let digits = word.filter(\.isNumber)
+            guard digits.count >= 4 else { return }
+            alert.cardLast4 = String(digits.suffix(4))
+            marks[.card] = index...index
+        }
+    }
+
+    /// Words of the merchant stay one run of the text, as a learned format needs: a word
+    /// outside the run extends it, an end word drops off, a middle word starts over.
+    private func merchantRange(_ range: ClosedRange<Int>?, tapping index: Int) -> ClosedRange<Int>? {
+        guard let range else { return index...index }
+        if !range.contains(index) { return min(range.lowerBound, index)...max(range.upperBound, index) }
+        if range.count == 1 { return nil }
+        if index == range.lowerBound { return (index + 1)...range.upperBound }
+        if index == range.upperBound { return range.lowerBound...(index - 1) }
+        return index...index
+    }
+
+    /// A learned format stores the amount with its currency as one piece of the text,
+    /// "1.639,00 RSD" or "$5.45". It is learned only when the two words stand together.
+    private func updateAmountText() {
+        guard let amount = marks[.amount] else { alert.amountText = ""; return }
+        let all = words
+        var range = amount
+        if let currency = marks[.currency], abs(currency.lowerBound - amount.lowerBound) <= 1 {
+            range = min(range.lowerBound, currency.lowerBound)...max(range.upperBound, currency.upperBound)
+        }
+        let piece = String(alert.text[all[range.lowerBound].range.lowerBound..<all[range.upperBound].range.upperBound])
+        alert.amountText = BankMessage.amount(in: piece)?.text ?? ""
+    }
+
+    /// Where Mora read each field, so the words show it before anything is tapped.
+    private func initialMarks() -> [MessageField: ClosedRange<Int>] {
+        let all = words
+        func indices(of piece: String) -> [Int] {
+            guard !piece.isEmpty, let found = alert.text.range(of: piece) else { return [] }
+            return all.indices.filter { all[$0].range.overlaps(found) }
+        }
+        var result: [MessageField: ClosedRange<Int>] = [:]
+        let amountWords = indices(of: alert.amountText)
+        if let index = amountWords.first(where: { BankMessage.number(inWord: all[$0].text) != nil }) { result[.amount] = index...index }
+        // The code is in the amount piece, or next to the amount word when only the number was kept.
+        let neighbours = result[.amount].map { [$0.lowerBound - 1, $0.lowerBound + 1].filter(all.indices.contains) } ?? []
+        let isCurrency = { (index: Int) in !alert.currency.isEmpty && bare(all[index].text).uppercased() == alert.currency.uppercased() }
+        if let index = amountWords.first(where: isCurrency) ?? neighbours.first(where: isCurrency)
+            ?? amountWords.first(where: { BankMessage.amount(in: all[$0].text)?.currency != nil }) {
+            result[.currency] = index...index
+        }
+        let merchantWords = indices(of: alert.merchantText)
+        if let first = merchantWords.first, let last = merchantWords.last { result[.merchant] = first...last }
+        if !alert.cardLast4.isEmpty, let index = all.indices.first(where: {
+            let digits = all[$0].text.filter(\.isNumber)
+            return digits.count >= 4 && digits.hasSuffix(alert.cardLast4) && result[.amount] != $0...$0
+        }) { result[.card] = index...index }
+        return result
     }
 
     private func confirm() {
-        // An amount typed by hand is not part of the text, so the format keeps the one Mora found.
-        if let parsed = alert.parsed, !alert.amountText.isEmpty, case .parsed(let found) = BankMessage.parse(alert.text),
-           found.amount != parsed.amount { alert.amountText = "" }
+        focus = nil
         working = true
         Task {
             let learned = await BankAlertDelivery.shared.confirm(alert, sending: WalletSender.current() != nil)
@@ -196,16 +347,17 @@ struct BankAlertDetailScreen: View {
 /// Words of a message as tappable chips that wrap like text.
 private struct WordFlow: View {
     let words: [String]
-    let selection: ClosedRange<Int>?
+    /// The color of the field each word went to.
+    let colors: [Int: Color]
     let tap: (Int) -> Void
 
     var body: some View {
         FlowLayout(spacing: 4) {
             ForEach(Array(words.enumerated()), id: \.offset) { index, word in
-                let selected = selection?.contains(index) == true
                 Text(word).font(.callout)
                     .padding(.horizontal, 5).padding(.vertical, 3)
-                    .background(selected ? Color.accentColor.opacity(0.25) : Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 5))
+                    .background(colors[index].map { $0.opacity(0.32) } ?? Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 5))
+                    .overlay { colors[index].map { RoundedRectangle(cornerRadius: 5).strokeBorder($0.opacity(0.8), lineWidth: 1) } }
                     .onTapGesture { tap(index) }
             }
         }

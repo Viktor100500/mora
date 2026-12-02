@@ -150,6 +150,19 @@ public enum BankMessage {
         }
     }
 
+    /// The first amount with its currency in a piece of a message, read as the parser reads
+    /// it: `text` is the exact part a learned format stores for the amount.
+    public static func amount(in text: String) -> (value: Decimal, currency: String?, text: String)? {
+        amounts(in: text).first.map { ($0.value, $0.currency, $0.text) }
+    }
+
+    /// The number in one word of a message, as "1.639,00" or "12,5": the last separator
+    /// followed by one or two digits is the decimal point. Nil when the word has none.
+    public static func number(inWord word: String) -> Decimal? {
+        guard let range = word.range(of: number, options: .regularExpression) else { return nil }
+        return amountValue(String(word[range])).flatMap { $0 > 0 ? $0 : nil }
+    }
+
     /// The first amount that is not a balance or a limit.
     static func transactionAmount(in text: String) -> Amount? {
         amounts(in: text).first { amount in
@@ -236,7 +249,7 @@ public enum BankMessage {
     }
 
     /// Card descriptors end with a country code: "NJT BUS MY-TIX NEWARK US" is kept without "US".
-    static func cleanMerchant(_ text: String) -> String {
+    public static func cleanMerchant(_ text: String) -> String {
         var name = text.trimmingCharacters(in: CharacterSet(charactersIn: " .,:-\"'«»"))
         if let space = name.lastIndex(of: " "), name.split(separator: " ").count >= 3 {
             let code = String(name[name.index(after: space)...])

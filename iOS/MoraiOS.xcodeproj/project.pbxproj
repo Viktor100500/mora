@@ -61,6 +61,7 @@
 		EE55AA1EA36D48FFC1AC6E74 /* LocalizationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B496B3B0EE4A5574647F3A61 /* LocalizationTests.swift */; };
 		F4051B2E6B74A39AE11C4739 /* WalletSetupScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = E344C9591051D2195C1A02FB /* WalletSetupScreen.swift */; };
 		F5B39C87B5B6C70718F3B778 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA8A1CFFB3223DBA4B5EC2EF /* Theme.swift */; };
+		FE97ADF8F2DAF9190E63846E /* KeyboardDismissal.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9E046F38B4CF4757B0D54785 /* KeyboardDismissal.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -105,6 +106,7 @@
 		99498B2673D2067EFC542157 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		9ABBD1E8E150D6529D1A8D84 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		9B0BDAD09796C7A484F54ADC /* CardLinkScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CardLinkScreen.swift; sourceTree = "<group>"; };
+		9E046F38B4CF4757B0D54785 /* KeyboardDismissal.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyboardDismissal.swift; sourceTree = "<group>"; };
 		9EDE0057776581121FB80FCE /* Privacy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Privacy.swift; sourceTree = "<group>"; };
 		A3F8FFEA783AAA0562549B0D /* Mora Apple Pay.shortcut */ = {isa = PBXFileReference; path = "Mora Apple Pay.shortcut"; sourceTree = "<group>"; };
 		A4268DBCDBF2D3C22A9524B9 /* MoraiOSTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = MoraiOSTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -183,6 +185,7 @@
 			isa = PBXGroup;
 			children = (
 				82E5A0638F195085193DE6F5 /* Files.swift */,
+				9E046F38B4CF4757B0D54785 /* KeyboardDismissal.swift */,
 				F9AC73B755D7E67297AE96D1 /* Localization.swift */,
 				9EDE0057776581121FB80FCE /* Privacy.swift */,
 				BA8A1CFFB3223DBA4B5EC2EF /* Theme.swift */,
@@ -461,6 +464,7 @@
 				66937E5EF2D39C492F4E49D9 /* Files.swift in Sources */,
 				432494E72479380325F37A61 /* FinanceStore.swift in Sources */,
 				E2527261C36FAE22159C7811 /* ImportScreens.swift in Sources */,
+				FE97ADF8F2DAF9190E63846E /* KeyboardDismissal.swift in Sources */,
 				6516965CD47DAF731ACE56E3 /* LedgerRepository.swift in Sources */,
 				098BA3CE366093E8E5331CDB /* Localization.swift in Sources */,
 				6AA9F4CD6F747F8773393FA8 /* MacPairing.swift in Sources */,
@@ -584,7 +588,7 @@
 				CLANG_WARN_UNREACHABLE_CODE = YES;
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 85;
+				CURRENT_PROJECT_VERSION = 86;
 				DEAD_CODE_STRIPPING = YES;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				ENABLE_NS_ASSERTIONS = NO;
@@ -598,7 +602,7 @@
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
-				MARKETING_VERSION = 1.1.1;
+				MARKETING_VERSION = 1.1.2;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -661,7 +665,7 @@
 				CLANG_WARN_UNREACHABLE_CODE = YES;
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 85;
+				CURRENT_PROJECT_VERSION = 86;
 				DEAD_CODE_STRIPPING = YES;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
@@ -681,7 +685,7 @@
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
-				MARKETING_VERSION = 1.1.1;
+				MARKETING_VERSION = 1.1.2;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
