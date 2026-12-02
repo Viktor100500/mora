@@ -113,3 +113,46 @@ func percent(_ part: Decimal, of total: Decimal) -> Int {
 func replaceOrAppend<T: Identifiable>(_ value: T, in items: inout [T]) where T.ID == UUID {
     if let index = items.firstIndex(where: { $0.id == value.id }) { items[index] = value } else { items.append(value) }
 }
+
+// MARK: Primary action
+
+/// The main action of a screen: a full-width green capsule. When the action is not
+/// available yet it turns gray with dimmed text, so it never reads as an active row.
+struct MoraPrimaryButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.body.weight(.semibold))
+            .foregroundStyle(isEnabled ? Color(uiColor: .systemBackground) : Color.secondary)
+            .frame(maxWidth: .infinity, minHeight: 50)
+            .padding(.horizontal, 16)
+            // 1 pt off the List cell's bounds: touching them, the capsule lost its rounding.
+            .padding(1)
+            // Its own layer, redrawn whole: recolored in place, the capsule's antialiased
+            // edge blended over the previous color and kept a one-pixel green rim after
+            // the button became disabled.
+            .background { Capsule().fill(isEnabled ? Color.moraGreen : Color.moraCard).padding(1).drawingGroup() }
+            .opacity(configuration.isPressed ? 0.75 : 1)
+            .contentShape(Capsule())
+    }
+}
+
+extension ButtonStyle where Self == MoraPrimaryButtonStyle {
+    static var moraPrimary: MoraPrimaryButtonStyle { MoraPrimaryButtonStyle() }
+}
+
+extension View {
+    /// A primary button as a List row of its own: no cell background, insets or separator.
+    func moraPrimaryRow() -> some View {
+        buttonStyle(.moraPrimary)
+            .listRowInsets(EdgeInsets())
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
+    }
+
+    /// Whole-point section headers for every List. A one-line header is 40.333 pt
+    /// tall; UIKit places the first row at a rounded position and the rows after it at
+    /// the exact one, which left a one-pixel gap showing the black list background.
+    func moraListMetrics() -> some View { environment(\.defaultMinListHeaderHeight, 41) }
+}

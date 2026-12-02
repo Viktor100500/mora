@@ -91,14 +91,15 @@ struct CardLinkScreen: View {
             }
             Section {
                 Button(action: link) {
-                    HStack {
-                        Text(L("Привязать")).fontWeight(.semibold)
-                        Spacer()
+                    HStack(spacing: 8) {
                         if linking { ProgressView() }
+                        Text(L("Привязать"))
                     }
                 }
+                .moraPrimaryRow()
                 .disabled(account == nil || linking)
-                if let error = cloud.error { Text(L(error)).font(.caption).foregroundStyle(.red) }
+            } footer: {
+                if let error = cloud.error { Text(L(error)).foregroundStyle(.red) }
             }
         }
         .disabled(linking)

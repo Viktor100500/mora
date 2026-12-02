@@ -18,6 +18,7 @@ struct MoraApp: App {
     var body: some Scene {
         WindowGroup {
             RootView()
+                .moraListMetrics()
                 .environmentObject(store)
                 .environmentObject(cloud)
                 .environmentObject(router)

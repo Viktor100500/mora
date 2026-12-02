@@ -91,14 +91,18 @@ struct BankAlertDetailScreen: View {
                 Section {
                     Button(action: confirm) {
                         Label(L(learnOnly ? "Запомнить формат" : "Записать и запомнить формат"), systemImage: "checkmark.circle")
-                    }.disabled(needsCard || alert.parsed == nil || alert.merchant.trimmingCharacters(in: .whitespaces).isEmpty)
-                    if !learnOnly {
+                    }
+                    .moraPrimaryRow()
+                    .disabled(needsCard || alert.parsed == nil || alert.merchant.trimmingCharacters(in: .whitespaces).isEmpty)
+                } footer: {
+                    Text(L("Формат запоминается, только если сумма и продавец взяты из текста сообщения."))
+                }
+                if !learnOnly {
+                    Section {
                         Button(role: .destructive) { Task { await BankAlertDelivery.shared.skip(alert.id); dismiss() } } label: {
                             Label(L("Не учитывать"), systemImage: "minus.circle")
                         }
                     }
-                } footer: {
-                    Text(L("Формат запоминается, только если сумма и продавец взяты из текста сообщения."))
                 }
             }
             if alert.wallet == true, let capture = cloud.pending.first(where: { $0.event_id == alert.id }) {

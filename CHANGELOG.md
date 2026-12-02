@@ -1,5 +1,12 @@
 # Changelog
 
+## iPhone 1.1.1 — 2026-12-02
+
+iPhone 1.1.1 (build 85)
+
+- Lists no longer show a black hairline between two rows (under "Import CSV…" in More, between fields of "What Mora Read" and elsewhere, moving while scrolling). A one-line section header was 40.333 pt tall; UIKit placed the first row at a rounded position and the next rows at the exact one, leaving a one-pixel gap. Section headers are now at least 41 pt tall in every list.
+- The theme has a primary button: a full-width green capsule that turns gray with dimmed text while its action is unavailable. "Record and Remember Format" in a bank message and "Link" on the card link screen use it; "Don't count" moved to its own section.
+
 ## iPhone 1.1.0 — 2026-12-02
 
 iPhone 1.1.0 (build 84) · Mac unchanged (1.7.32)
