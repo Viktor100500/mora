@@ -12,7 +12,6 @@ struct BankAlertDetailScreen: View {
     /// This iPhone's phone key: bank messages are sent and routed with it.
     @State private var senderToken: UUID?
     @State private var linkingCard = false
-    @State private var recordAfterLink = false
     /// Where the same purchase was found again, from the journal.
     var duplicate: String?
     @State private var selection: ClosedRange<Int>?
@@ -24,7 +23,6 @@ struct BankAlertDetailScreen: View {
     private var learnOnly: Bool { alert.state == .duplicate }
     /// The server card of this message's card label, once the server knows it.
     private var serverCard: CloudWalletCard? { senderToken.flatMap { cloud.walletCard(token: $0, label: alert.card) } }
-    /// A purchase of a card without an account would come back as "New card": choose one first.
     /// The purchase currency, upper-cased; the account is chosen for this card and currency.
     private var currency: String { alert.currency.trimmingCharacters(in: .whitespaces).uppercased() }
     /// The account linked to this card label in this currency, if it is still active.
@@ -34,6 +32,7 @@ struct BankAlertDetailScreen: View {
     private var routesCard: Bool {
         editable && !learnOnly && senderToken != nil && alert.wallet != true && !alert.income && Locale.isoCurrencyCodeSet.contains(currency)
     }
+    /// A purchase of a card without an account would come back as "New card": choose one first.
     private var needsCard: Bool { routesCard && routedAccount == nil }
     private var words: [(text: String, range: Range<String.Index>)] {
         var result: [(String, Range<String.Index>)] = []
@@ -90,12 +89,9 @@ struct BankAlertDetailScreen: View {
             if routesCard { cardSection }
             if editable {
                 Section {
-                    Button {
-                        if needsCard { recordAfterLink = true; linkingCard = true } else { confirm() }
-                    } label: {
-                        Label(L(learnOnly ? "Запомнить формат" : needsCard ? "Выбрать счёт, записать и запомнить формат" : "Записать и запомнить формат"),
-                              systemImage: "checkmark.circle")
-                    }.disabled(alert.parsed == nil || alert.merchant.trimmingCharacters(in: .whitespaces).isEmpty)
+                    Button(action: confirm) {
+                        Label(L(learnOnly ? "Запомнить формат" : "Записать и запомнить формат"), systemImage: "checkmark.circle")
+                    }.disabled(needsCard || alert.parsed == nil || alert.merchant.trimmingCharacters(in: .whitespaces).isEmpty)
                     if !learnOnly {
                         Button(role: .destructive) { Task { await BankAlertDelivery.shared.skip(alert.id); dismiss() } } label: {
                             Label(L("Не учитывать"), systemImage: "minus.circle")
@@ -137,14 +133,10 @@ struct BankAlertDetailScreen: View {
                                currency: currency,
                                purchase: CardLinkPurchase(amount: alert.amount, currency: currency, merchant: alert.merchant,
                                                           date: alert.receivedAt, source: CaptureAutomation.source(of: alert), text: alert.text),
-                               current: routedAccount?.id) { _ in
-                    linkingCard = false
-                    if recordAfterLink { recordAfterLink = false; confirm() }
-                }
+                               current: routedAccount?.id) { _ in linkingCard = false }
                 .wrappingTitle(L("Счёт карты"))
             }
         }
-        .onChange(of: linkingCard) { _, open in if !open { recordAfterLink = false } }
     }
 
     /// Which account the purchases of this card label go to, by currency.
@@ -154,8 +146,6 @@ struct BankAlertDetailScreen: View {
                 LabeledContent(L("Счёт"), value: "\(account.name) · \(account.currency)")
                 Button(L("Изменить счёт")) { linkingCard = true }
             } else {
-                Label(L("Для этой карты в \(currency) счёт ещё не выбран: без него покупка снова придёт на проверку."),
-                      systemImage: "creditcard").font(.callout)
                 Button(L("Выбрать или создать счёт")) { linkingCard = true }
             }
         } header: { Text("\(alert.card) · \(currency)") } footer: {

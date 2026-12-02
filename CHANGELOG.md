@@ -1,5 +1,11 @@
 # Changelog
 
+## iPhone 1.0.82 — 2026-12-02
+
+iPhone 1.0.82 (build 83)
+
+- A bank message of a card without an account for its currency keeps the plain "Record and Remember Format" button, unavailable until an account is chosen with "Choose or Create Account". The explanation above that button is gone.
+
 ## iPhone 1.0.81 — 2026-12-02
 
 iPhone 1.0.81 (build 82)
