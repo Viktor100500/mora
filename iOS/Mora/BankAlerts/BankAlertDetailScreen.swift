@@ -112,7 +112,6 @@ struct BankAlertDetailScreen: View {
                     pickRow(.currency, L("Валюта"), value: alert.currency) { currencyMenu }
                     pickRow(.merchant, L("Продавец"), value: alert.merchant)
                     pickRow(.card, L("Карта, последние 4 цифры"), value: alert.cardLast4)
-                    Toggle(L("Возврат или зачисление"), isOn: $alert.income)
                 } else {
                     LabeledContent(L("Сумма"), value: alert.amount.isEmpty ? "—" : alert.amount)
                     LabeledContent(L("Валюта"), value: alert.currency.isEmpty ? "—" : alert.currency)

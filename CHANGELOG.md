@@ -1,5 +1,11 @@
 # Changelog
 
+## iPhone 1.1.4 — 2026-12-02
+
+iPhone 1.1.4 (build 88)
+
+- The "Refund or deposit" switch is removed from a bank message in a new format. Mora does not book refunds and deposits from messages yet, so the switch only hid the account choice.
+
 ## iPhone 1.1.3 — 2026-12-02
 
 iPhone 1.1.3 (build 87)
