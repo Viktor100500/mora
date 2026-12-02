@@ -123,7 +123,9 @@ final class StartupPerformanceTests: XCTestCase {
         try await Task.sleep(for: .milliseconds(70))
         XCTAssertNotNil(store.activeNotice)
         store.endLaunchPresentation()
-        try await Task.sleep(for: .milliseconds(70))
+        try await expectEventually("The notification must dismiss after the splash finishes") {
+            store.activeNotice == nil
+        }
         XCTAssertNil(store.activeNotice)
     }
 
