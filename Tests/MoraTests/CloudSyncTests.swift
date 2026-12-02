@@ -143,8 +143,16 @@ final class CloudSyncTests: XCTestCase {
                 try await Task.sleep(for: .milliseconds(300))
                 host.layoutSubtreeIfNeeded()
                 store.notifications.request(destination)
-                try await Task.sleep(for: .milliseconds(300))
-                host.layoutSubtreeIfNeeded()
+                try await expectEventually("Apple Pay must finish scrolling at \(size), from \(destination)") {
+                    host.layoutSubtreeIfNeeded()
+                    guard navigation.page == .settings, let anchor = sectionAnchor(host),
+                          anchor.request == nil, let scroll = anchor.enclosingScrollView,
+                          let document = scroll.documentView else { return false }
+                    let section = anchor.convert(anchor.bounds, to: document)
+                    let visible = scroll.documentVisibleRect
+                    return visible.minY > 500 && section.minY >= visible.minY - 1
+                        && section.minY + min(section.height, 200) <= visible.maxY + 1
+                }
                 XCTAssertEqual(navigation.page, .settings)
                 let anchor = try XCTUnwrap(sectionAnchor(host))
                 let scroll = try XCTUnwrap(anchor.enclosingScrollView)
@@ -163,8 +171,12 @@ final class CloudSyncTests: XCTestCase {
                 scroll.contentView.scroll(to: .zero)
                 scroll.reflectScrolledClipView(scroll.contentView)
                 store.notifications.request(destination)
-                try await Task.sleep(for: .milliseconds(100))
-                host.layoutSubtreeIfNeeded()
+                try await expectEventually("Repeating the action must finish scrolling to Apple Pay") {
+                    host.layoutSubtreeIfNeeded()
+                    return anchor.request == nil && scroll.documentVisibleRect.minY > 500
+                        && anchor.convert(anchor.bounds, to: document).minY + 100
+                            <= scroll.documentVisibleRect.maxY + 1
+                }
                 XCTAssertGreaterThan(scroll.documentVisibleRect.minY, 500)
                 XCTAssertLessThanOrEqual(anchor.convert(anchor.bounds, to: document).minY + 100,
                                          scroll.documentVisibleRect.maxY + 1)
