@@ -188,6 +188,8 @@ extension CloudSync {
     func processing(_ run: WalletRun, review: CloudCapture?) -> AppSheet {
         if let review { return .walletReview(review) }
         let card = run.card.lowercased()
-        return .walletRun(run, walletCards.first { !card.isEmpty && $0.card.lowercased() == card }?.account_id)
+        // The account linked to this card in the purchase currency, when Wallet passed both.
+        let currency = BankMessage.walletNotification(subtitle: "", body: run.amount)?.currency ?? ""
+        return .walletRun(run, walletCards.first { !card.isEmpty && $0.card.lowercased() == card }?.account(for: currency))
     }
 }

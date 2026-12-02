@@ -73,4 +73,21 @@ final class CloudAPITests: XCTestCase {
             XCTFail("Expected unauthorized")
         } catch CloudAPIError.unauthorized { }
     }
+
+    func testWalletCardRoutesChooseAccountPerCurrencyAndRequestSendsExplicitNulls() throws {
+        let eur = UUID(), rsd = UUID()
+        let json = """
+        {"id":"\(UUID())","card":"Raiffeisen ··5109","account_id":null,"account_ids":[],"token_id":"\(UUID())","label":"iPhone",
+         "default_account_id":"\(eur)","last_seen":null,"pending_count":0,
+         "routes":[{"currency":"EUR","account_id":"\(eur)"},{"currency":"RSD","account_id":"\(rsd)"}]}
+        """
+        let card = try JSONDecoder().decode(CloudWalletCard.self, from: Data(json.utf8))
+        XCTAssertEqual(card.account(for: "eur"), eur)
+        XCTAssertEqual(card.account(for: "RSD"), rsd)
+        XCTAssertNil(card.account(for: "USD"), "Another currency of the same card is asked separately")
+        let body = try JSONSerialization.jsonObject(with: JSONEncoder().encode(
+            CloudWalletRouteRequest(household: UUID(), card: nil, token: UUID(), label: "Moja mBanka ··5109", currency: "usd", account: nil))) as? [String: Any]
+        XCTAssertEqual(body?["p_currency"] as? String, "USD")
+        XCTAssertTrue(body?["p_card_id"] is NSNull); XCTAssertTrue(body?["p_account_id"] is NSNull)
+    }
 }

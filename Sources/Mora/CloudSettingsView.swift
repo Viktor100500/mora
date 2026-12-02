@@ -224,7 +224,7 @@ struct CloudSettingsView: View {
                         if !token.revoked { Button("Отозвать") { Task { await cloud.revokeToken(token.id) } }.disabled(cloud.busy) }
                     }.font(.callout)
                 }
-                Text("Ключ может только добавлять расходы: в основной счет или в счета, выбранные для его карт. Он не позволяет читать операции. При потере телефона отзовите ключ.").font(.caption).foregroundStyle(.secondary)
+                Text("Ключ может только добавлять расходы: в основной счет или в счета, выбранные для его карт и валют. Он не позволяет читать операции. При потере телефона отзовите ключ.").font(.caption).foregroundStyle(.secondary)
                 }
             }
         }
@@ -232,33 +232,36 @@ struct CloudSettingsView: View {
     private var cardsCard: some View {
         Card {
             VStack(alignment: .leading, spacing: 14) {
-                SectionHeading(title: "Карты Apple Pay", subtitle: "Карты можно связать со счетами при создании команды. Покупки новых карт ждут выбора счёта.")
+                SectionHeading(title: "Карты Apple Pay", subtitle: "Каждая карта и валюта покупки записываются на свой счёт. Покупка в новой валюте или новой картой один раз ждёт выбора счёта.")
                 if cloud.walletCards.isEmpty {
                     Text("Карт пока нет. Создайте команду выше и выберите счета для своих карт Wallet.").foregroundStyle(.secondary)
                 }
                 ForEach(cloud.walletCards) { card in
-                    HStack(alignment: .firstTextBaseline) {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Label(card.card, systemImage: "creditcard")
-                            Text(card.label).font(.caption).foregroundStyle(.secondary)
-                            if card.account_id == nil {
-                                Text(card.pending_count > 0 ? L("Выберите счет · покупок ждут: \(card.pending_count)") : L("Выберите счет"))
-                                    .font(.caption).foregroundStyle(.orange)
-                            } else if let id = card.account_id, store.ledger.account(id)?.archived == true {
-                                Text(L("Счет архивирован. Выберите другой счет.")).font(.caption).foregroundStyle(.orange)
+                    VStack(alignment: .leading, spacing: 6) {
+                        Label(card.card, systemImage: "creditcard")
+                        Text(card.label + (card.pending_count > 0 ? " · " + L("ждут: \(card.pending_count)") : "")).font(.caption).foregroundStyle(.secondary)
+                        if (card.routes ?? []).isEmpty {
+                            Text(L("Счета появятся после первой покупки в каждой валюте")).font(.caption).foregroundStyle(.orange)
+                        }
+                        ForEach(card.routes ?? [], id: \.currency) { route in
+                            HStack {
+                                Text(route.currency).monospaced()
+                                if store.ledger.account(route.account_id)?.archived != false {
+                                    Text(L("Счет архивирован. Выберите другой счет.")).font(.caption).foregroundStyle(.orange)
+                                }
+                                Spacer()
+                                Picker(L("Счет"), selection: Binding(get: {
+                                    store.ledger.account(route.account_id)?.archived == false ? route.account_id : nil
+                                }, set: { value in
+                                    Task { await cloud.setRoute(card: card.id, currency: route.currency, account: value) }
+                                })) {
+                                    Text(L("Не выбран")).tag(Optional<UUID>.none)
+                                    ForEach(accounts) {
+                                        Text("\($0.name) · \($0.currency)").tag(Optional($0.id))
+                                    }
+                                }.labelsHidden().frame(maxWidth: 260).disabled(cloud.busy)
                             }
                         }
-                        Spacer()
-                        Picker(L("Счет"), selection: Binding(get: {
-                            card.account_id.flatMap { store.ledger.account($0)?.archived == false ? $0 : nil }
-                        }, set: { value in
-                            Task { await cloud.linkCard(card.id, account: value) }
-                        })) {
-                            Text(L("Не выбран")).tag(Optional<UUID>.none)
-                            ForEach(accounts) {
-                                Text("\($0.name) · \($0.currency)").tag(Optional($0.id))
-                            }
-                        }.labelsHidden().frame(maxWidth: 260).disabled(cloud.busy)
                     }.font(.callout)
                 }
             }

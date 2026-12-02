@@ -852,6 +852,80 @@ try {
     assert.equal(listed.review_account_id,eurAccount.toLowerCase());
     await denied(()=>rpc(anon,'mora_configure_wallet_card',[h,null,phone.id,'X',eurAccount,[]]));
   });
+  // Old-style links made before the route migration: a main account and an RSD account.
+  const addAccount=async(name,currency)=>{
+    const id=uuid().toUpperCase();
+    const current=await rpc(owner,'mora_get_household',[h]);
+    current.snapshot.accounts.push({id,name,currency,kind:'checking',openingBalance:0,color:'green',archived:false});
+    assert.equal(await rpc(owner,'mora_save_household',[h,current.version,current.snapshot]),true);
+    return id;
+  };
+  const routeEur=await addAccount('Route EUR','EUR'), routeRsd=await addAccount('Route RSD','RSD'), routeUsd=await addAccount('Route USD','USD');
+  const routePhone=await rpc(owner,'mora_create_phone_token',[h,routeEur,'Routes']);
+  const routeSend=(amount,currency,card='Raiffeisen ··5109',source='bank_sms',merchant='Shop '+uuid().slice(0,6))=>
+    rpc(anon,'mora_capture_payment_from_source',[routePhone.token,uuid(),amount,currency,merchant,'2026-12-01T10:00:00Z',card,source]);
+  await routeSend('1','EUR');
+  const oldCard=(await rpc(owner,'mora_list_wallet_cards',[h])).find(c=>c.token_id===routePhone.id);
+  await rpc(owner,'mora_link_wallet_card',[h,oldCard.id,routeEur]);
+  await rpc(owner,'mora_set_wallet_card_accounts',[h,oldCard.id,[routeRsd]]);
+  const waitingUsd=await routeSend('5','USD');
+  assert.equal(waitingUsd.state,'pending','the old main account converted USD');
+  await admin.query(await fs.readFile(path.join(here,'../supabase/migrations/20261201200000_card_currency_routes.sql'),'utf8'));
+  await check('existing card links become routes per currency and other currencies ask once',async()=>{
+    const card=(await rpc(owner,'mora_list_wallet_cards',[h])).find(c=>c.id===oldCard.id);
+    assert.deepEqual(card.routes,[{currency:'EUR',account_id:routeEur.toLowerCase()},{currency:'RSD',account_id:routeRsd.toLowerCase()}]);
+    assert.equal(card.account_id,null);
+    const waiting=(await rpc(owner,'mora_list_pending',[h])).find(c=>c.id===waitingUsd.id);
+    assert.equal(waiting.reason,'Новая карта или валюта: выберите счёт');
+    assert.equal(waiting.card_linked,false);
+    assert.equal((await routeSend('2','EUR')).state,'recorded');
+    assert.equal((await routeSend('300','RSD')).state,'recorded');
+    const live=(await admin.query(`select proname from pg_proc p join pg_namespace n on n.oid=p.pronamespace
+      where n.nspname='public' and prosrc ~ '(mora_card_account|mora_wallet_card_accounts|mora_set_wallet_card_accounts|mora_configure_wallet_card|w\\.account_id|v_linked)'`)).rows;
+    assert.deepEqual(live,[],'no live function uses the removed card accounts');
+  });
+  await check('each card label and currency is linked to its own account',async()=>{
+    // USD from the same card goes to an account chosen for USD; the pending one follows.
+    await denied(()=>rpc(anon,'mora_set_wallet_route',[h,oldCard.id,null,null,'USD',routeUsd]));
+    await assert.rejects(()=>rpc(owner,'mora_set_wallet_route',[h,oldCard.id,null,null,'',routeUsd]));
+    await rpc(member,'mora_set_wallet_route',[h,oldCard.id,null,null,'usd',routeUsd]);
+    const moved=(await admin.query('select account_id,reason from public.mora_captures where id=$1',[waitingUsd.id])).rows[0];
+    assert.equal(moved.account_id,routeUsd.toLowerCase()); assert.equal(moved.reason,null);
+    assert.equal((await routeSend('6','USD')).state,'recorded');
+    // A currency linked to an account in another currency is converted by the app.
+    await rpc(member,'mora_set_wallet_route',[h,oldCard.id,null,null,'HUF',routeEur]);
+    const hufID=(await routeSend('1000','HUF')).id;
+    const huf=(await rpc(owner,'mora_list_pending',[h])).find(c=>c.id===hufID);
+    assert.equal(huf.reason,'Валюта покупки отличается от валюты счета'); assert.equal(huf.card_linked,true);
+    // Unlinking a currency asks again.
+    await rpc(member,'mora_set_wallet_route',[h,oldCard.id,null,null,'HUF',null]);
+    assert.equal((await rpc(owner,'mora_list_pending',[h])).find(c=>c.id===huf.id).reason,'Новая карта или валюта: выберите счёт');
+    // A label not sent yet is created for the phone key, so a bank message is routed before it is sent.
+    const created=await rpc(member,'mora_set_wallet_route',[h,null,routePhone.id,'Moja mBanka ··5109','EUR',routeEur]);
+    assert((await rpc(owner,'mora_list_wallet_cards',[h])).some(c=>c.id===created && c.card==='Moja mBanka ··5109'));
+    assert.equal((await routeSend('3','EUR','Moja mBanka ··5109','bank_notification')).state,'recorded');
+    // An unknown currency cannot be linked: it waits for the currency, not as a new card.
+    const unknown=await routeSend('4','','Raiffeisen ··5109');
+    assert.equal((await rpc(owner,'mora_list_pending',[h])).find(c=>c.id===unknown.id).reason,'Не получена валюта покупки');
+  });
+  await check('reviewing a new pair remembers the account for that currency only',async()=>{
+    const fresh=await routeSend('7','GBP','Wise Card','wallet_transaction');
+    const at='2026-12-01T10:00:00Z';
+    await rpc(owner,'mora_review_capture',[h,fresh.id,{id:uuid(),date:at,merchant:'Shop',amount:-8.1,accountID:routeEur,kind:'expense',note:'',tags:[],
+      conversion:{originalAmount:-7,originalCurrency:'GBP',accountCurrency:'EUR',rate:1.157142857,date:at,provider:'Visa'}}]);
+    const wise=(await rpc(owner,'mora_list_wallet_cards',[h])).find(c=>c.card==='Wise Card' && c.token_id===routePhone.id);
+    assert.deepEqual(wise.routes,[{currency:'GBP',account_id:routeEur.toLowerCase()}]);
+    assert.equal((await routeSend('9','EUR','Wise Card','wallet_transaction')).state,'pending','EUR from the same card still asks');
+    // A Wallet notification of a linked pair is booked; another currency waits.
+    await rpc(member,'mora_set_wallet_route',[h,null,routePhone.id,'Issuer Route','EUR',routeEur]);
+    const notify=(amount)=>rpc(anon,'mora_capture_wallet_review',[routePhone.token,uuid(),amount,'','Cafe '+uuid().slice(0,6),'2026-12-01T12:00:00Z','Issuer Route']);
+    assert.equal((await notify('€2.00')).state,'recorded');
+    assert.equal((await notify('$2.00')).state,'pending');
+    // Older clients linking a whole card link its currency and those of waiting purchases.
+    const legacy=(await rpc(owner,'mora_list_wallet_cards',[h])).find(c=>c.card==='Issuer Route');
+    assert.equal(await rpc(owner,'mora_link_wallet_card',[h,legacy.id,routeUsd]),1);
+    assert.deepEqual((await rpc(owner,'mora_list_wallet_cards',[h])).find(c=>c.id===legacy.id).routes.map(r=>r.currency),['EUR','USD']);
+  });
   assert(saved.includes('-123456789012.123456'));
   await fs.mkdir(path.join(here,'fixtures'),{recursive:true});
   await fs.writeFile(path.join(here,'fixtures/backend-ledger.json'),saved+'\n');

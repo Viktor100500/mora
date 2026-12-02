@@ -90,16 +90,6 @@ final class CloudSync: ObservableObject {
         let p_household_id: UUID; let p_capture_id: UUID; let p_account_id: UUID
         let p_amount: String; let p_merchant: String; let p_dismiss: Bool
     }
-    private struct LinkCardBody: Encodable, Sendable {
-        let p_household_id: UUID; let p_card_id: UUID; let p_account_id: UUID?
-        // Explicit null: PostgREST matches functions by argument names.
-        func encode(to encoder: Encoder) throws {
-            var c = encoder.container(keyedBy: CodingKeys.self)
-            try c.encode(p_household_id, forKey: .p_household_id); try c.encode(p_card_id, forKey: .p_card_id)
-            if let p_account_id { try c.encode(p_account_id, forKey: .p_account_id) } else { try c.encodeNil(forKey: .p_account_id) }
-        }
-        private enum CodingKeys: String, CodingKey { case p_household_id, p_card_id, p_account_id }
-    }
     private struct ReviewBody: Encodable, Sendable {
         let p_household_id: UUID; let p_capture_id: UUID; let p_transaction: Transaction
     }
@@ -727,12 +717,13 @@ final class CloudSync: ObservableObject {
             self.agents = try await self.rpc("mora_list_agent_tokens", HouseholdBody(p_household_id: id))
         }
     }
-    /// Choose the account for a Wallet card (nil unlinks). Its waiting purchases move to
-    /// that account and complete ones are booked by the next synchronization.
-    func linkCard(_ card: UUID, account: UUID?) async {
+    /// Choose the account for one card label and purchase currency (nil unlinks). Its
+    /// waiting purchases in that currency move there and complete ones are booked next.
+    func setRoute(card: UUID, currency: String, account: UUID?) async {
         await operation {
             guard let id = self.householdID else { return }
-            let _: Int = try await self.rpc("mora_link_wallet_card", LinkCardBody(p_household_id: id, p_card_id: card, p_account_id: account))
+            let _: UUID = try await self.rpc("mora_set_wallet_route",
+                CloudWalletRouteRequest(household: id, card: card, currency: currency, account: account))
             try await self.loadWalletCards(id)
             _ = try await self.loadPending(id)
         }

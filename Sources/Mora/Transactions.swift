@@ -429,7 +429,7 @@ struct TransactionEditor: View {
                     Label {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(L("Новая карта: \(card.isEmpty ? L("без названия") : card)")).font(.callout.weight(.semibold))
-                            Text(L("Выбранный счет запомнится для этой карты. Следующие покупки ею будут записываться туда автоматически.")).font(.caption).foregroundStyle(.secondary)
+                            Text(L("Выбранный счёт запомнится для покупок этой картой в этой валюте и дальше будет выбираться автоматически.")).font(.caption).foregroundStyle(.secondary)
                         }
                     } icon: { Image(systemName: "creditcard").foregroundStyle(Color.moraGreen) }
                 }

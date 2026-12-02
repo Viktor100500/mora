@@ -33,7 +33,6 @@
 		66937E5EF2D39C492F4E49D9 /* Files.swift in Sources */ = {isa = PBXBuildFile; fileRef = 82E5A0638F195085193DE6F5 /* Files.swift */; };
 		6AA9F4CD6F747F8773393FA8 /* MacPairing.swift in Sources */ = {isa = PBXBuildFile; fileRef = 06283B4C7D9BC7737F298289 /* MacPairing.swift */; };
 		70593BB8346CABC01527BA32 /* AutomationScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = F8289EF30A2CFC1FA2A6F130 /* AutomationScreen.swift */; };
-		75241264723BC5B43A618B3F /* CardCurrencyAccounts.swift in Sources */ = {isa = PBXBuildFile; fileRef = 04D3B8D9CB748ACD16777C29 /* CardCurrencyAccounts.swift */; };
 		7A0FAC2A8A759AA6E0522800 /* OverviewScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6376376D9EC5F6E8AE7DFB56 /* OverviewScreen.swift */; };
 		7C02E4373E115058FD1C15E1 /* WalletRunLogTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3A4E9DA3F49721E1DF85F7FB /* WalletRunLogTests.swift */; };
 		7C6C890343BEFD0C037586BA /* CaptureAutomation.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A4047180666275ADB8A649 /* CaptureAutomation.swift */; };
@@ -75,7 +74,6 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
-		04D3B8D9CB748ACD16777C29 /* CardCurrencyAccounts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CardCurrencyAccounts.swift; sourceTree = "<group>"; };
 		05D35A85A2341ED366AA546D /* SupportSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SupportSection.swift; sourceTree = "<group>"; };
 		06283B4C7D9BC7737F298289 /* MacPairing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacPairing.swift; sourceTree = "<group>"; };
 		14EC5F098BA136755B3F0442 /* ReportCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReportCache.swift; sourceTree = "<group>"; };
@@ -134,7 +132,7 @@
 		F65900D0DE8EB82F68603C47 /* ImportScreens.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImportScreens.swift; sourceTree = "<group>"; };
 		F8289EF30A2CFC1FA2A6F130 /* AutomationScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AutomationScreen.swift; sourceTree = "<group>"; };
 		F9AC73B755D7E67297AE96D1 /* Localization.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Localization.swift; sourceTree = "<group>"; };
-		"TEMP_EDA5AA63-BE9E-476E-904E-7E7EAFB48B3C" /* Signing.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Signing.xcconfig; sourceTree = "<group>"; };
+		"TEMP_CB2B45D6-C737-4259-89D1-19D9F9BDABC4" /* Signing.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Signing.xcconfig; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -231,7 +229,6 @@
 		9C4FFE00966C10A543E1D05D /* Wallet */ = {
 			isa = PBXGroup;
 			children = (
-				04D3B8D9CB748ACD16777C29 /* CardCurrencyAccounts.swift */,
 				9B0BDAD09796C7A484F54ADC /* CardLinkScreen.swift */,
 				D7E91B2AD778BDBDC0998D00 /* WalletAutomationGuide.swift */,
 				BCFF2BEB1FEAFE94C74F7F1C /* WalletDelivery.swift */,
@@ -325,10 +322,10 @@
 			path = MoraTests;
 			sourceTree = "<group>";
 		};
-		"TEMP_57B0A17E-30E8-4635-A7C7-9B5A484D8C7A" /* iOS */ = {
+		"TEMP_E6C67AFE-9231-434A-A4C0-5E9CAF870671" /* iOS */ = {
 			isa = PBXGroup;
 			children = (
-				"TEMP_EDA5AA63-BE9E-476E-904E-7E7EAFB48B3C" /* Signing.xcconfig */,
+				"TEMP_CB2B45D6-C737-4259-89D1-19D9F9BDABC4" /* Signing.xcconfig */,
 			);
 			path = iOS;
 			sourceTree = "<group>";
@@ -455,7 +452,6 @@
 				D270AD4A71D4160C0C8A3D0B /* BankAlertDetailScreen.swift in Sources */,
 				2430D1FDC6742397B0E7198D /* BankAlertLog.swift in Sources */,
 				7C6C890343BEFD0C037586BA /* CaptureAutomation.swift in Sources */,
-				75241264723BC5B43A618B3F /* CardCurrencyAccounts.swift in Sources */,
 				59644DC7558AB417AABB8248 /* CardLinkScreen.swift in Sources */,
 				129FCB8A9685F1D935FDC35E /* ChangeDescription.swift in Sources */,
 				A3D9EB13A2AB05BEA95256C1 /* CloudScreen.swift in Sources */,
@@ -555,7 +551,7 @@
 		};
 		BCE30933C473708F0E64C320 /* Release */ = {
 			isa = XCBuildConfiguration;
-			baseConfigurationReference = "TEMP_EDA5AA63-BE9E-476E-904E-7E7EAFB48B3C" /* Signing.xcconfig */;
+			baseConfigurationReference = "TEMP_CB2B45D6-C737-4259-89D1-19D9F9BDABC4" /* Signing.xcconfig */;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				CLANG_ANALYZER_NONNULL = YES;
@@ -588,7 +584,7 @@
 				CLANG_WARN_UNREACHABLE_CODE = YES;
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 79;
+				CURRENT_PROJECT_VERSION = 80;
 				DEAD_CODE_STRIPPING = YES;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				ENABLE_NS_ASSERTIONS = NO;
@@ -602,7 +598,7 @@
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
-				MARKETING_VERSION = 1.0.78;
+				MARKETING_VERSION = 1.0.79;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -632,7 +628,7 @@
 		};
 		D00F07EA73DCC7592C635AE0 /* Debug */ = {
 			isa = XCBuildConfiguration;
-			baseConfigurationReference = "TEMP_EDA5AA63-BE9E-476E-904E-7E7EAFB48B3C" /* Signing.xcconfig */;
+			baseConfigurationReference = "TEMP_CB2B45D6-C737-4259-89D1-19D9F9BDABC4" /* Signing.xcconfig */;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				CLANG_ANALYZER_NONNULL = YES;
@@ -665,7 +661,7 @@
 				CLANG_WARN_UNREACHABLE_CODE = YES;
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 79;
+				CURRENT_PROJECT_VERSION = 80;
 				DEAD_CODE_STRIPPING = YES;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
@@ -685,7 +681,7 @@
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
-				MARKETING_VERSION = 1.0.78;
+				MARKETING_VERSION = 1.0.79;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;

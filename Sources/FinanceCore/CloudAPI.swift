@@ -124,19 +124,53 @@ public struct WalletCardAssignment: Codable, Identifiable, Sendable {
         self.id = id; self.card = card; self.account_id = accountID
     }
 }
-/// A Wallet card seen by one phone key. `account_id == nil` means it is not linked yet.
+/// One card label (as one automation names a card) and purchase currency, and the
+/// account its purchases are booked to. Each pair is linked separately: a bank can
+/// debit each currency from a different account of the same card.
+public struct CloudWalletRoute: Codable, Equatable, Sendable {
+    public let currency: String
+    public let account_id: UUID
+}
+/// Arguments of `mora_set_wallet_route`: a known card, or the phone key and label of a
+/// card the server has not seen yet. A nil account unlinks the pair.
+public struct CloudWalletRouteRequest: Encodable, Sendable {
+    public let p_household_id: UUID
+    public let p_card_id: UUID?
+    public let p_token_id: UUID?
+    public let p_card: String?
+    public let p_currency: String
+    public let p_account_id: UUID?
+
+    public init(household: UUID, card: UUID?, token: UUID? = nil, label: String? = nil, currency: String, account: UUID?) {
+        p_household_id = household; p_card_id = card; p_token_id = token; p_card = label
+        p_currency = currency.uppercased(); p_account_id = account
+    }
+
+    // Explicit nulls: PostgREST matches functions by argument names.
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(p_household_id, forKey: .p_household_id); try c.encode(p_card_id, forKey: .p_card_id)
+        try c.encode(p_token_id, forKey: .p_token_id); try c.encode(p_card, forKey: .p_card)
+        try c.encode(p_currency, forKey: .p_currency); try c.encode(p_account_id, forKey: .p_account_id)
+    }
+    private enum CodingKeys: String, CodingKey { case p_household_id, p_card_id, p_token_id, p_card, p_currency, p_account_id }
+}
+/// A card label seen by one phone key, with its account per purchase currency.
 public struct CloudWalletCard: Codable, Identifiable, Equatable, Sendable {
     public let id: UUID
     public let card: String
-    public let account_id: UUID?
     public let token_id: UUID
     public let label: String
     public let default_account_id: UUID
     public let last_seen: Date?
     public let pending_count: Int
-    /// Card accounts in other currencies: a purchase in such a currency is booked there.
-    /// Absent before the `wallet_card_currency_accounts` migration.
-    public var account_ids: [UUID]? = nil
+    /// Absent before the `card_currency_routes` migration.
+    public var routes: [CloudWalletRoute]? = nil
+
+    /// The account purchases in this currency go to, if the pair is linked.
+    public func account(for currency: String) -> UUID? {
+        routes?.first { $0.currency == currency.uppercased() }?.account_id
+    }
 }
 
 public enum CloudAPIError: LocalizedError, Sendable {

@@ -618,5 +618,16 @@
   "Покупка в валюте отдельного счёта карты спишется с него, остальные — с основного счёта с пересчётом.": "A purchase in the currency of one of the card's separate accounts is debited there; others go to the main account with conversion.",
   "Карта, последние 4 цифры": "Card, last 4 digits",
   "Название в операции": "Name in the transaction",
-  "Так будет записана операция: сумма и валюта покупки, продавец — её название, по карте выбирается счёт. Поля можно исправить.": "This is how the transaction is recorded: the purchase amount and currency, the merchant as its name, and the card picks the account. You can correct any field."
+  "Так будет записана операция: сумма и валюта покупки, продавец — её название, по карте выбирается счёт. Поля можно исправить.": "This is how the transaction is recorded: the purchase amount and currency, the merchant as its name, and the card picks the account. You can correct any field.",
+  "Для этой карты в {0} счёт ещё не выбран: без него покупка снова придёт на проверку.": "No account is chosen for this card in {0} yet. Without one, the purchase comes back for review.",
+  "Изменить счёт": "Change Account",
+  "Покупки этой картой в {0} будут записываться на этот счёт. Для других валют Mora спросит отдельно.": "Purchases with this card in {0} are recorded to this account. Mora asks separately for other currencies.",
+  "Новая карта или валюта": "New Card or Currency",
+  "Покупки этой картой в {0} будут записываться на выбранный счёт без проверки. Для других валют Mora спросит отдельно.": "Purchases with this card in {0} are recorded to the chosen account without review. Mora asks separately for other currencies.",
+  "Привязать": "Link",
+  "Сумма в {0} будет пересчитана в {1} по курсу Visa.": "The amount in {0} is converted to {1} at the Visa rate.",
+  "Счёт появится в разделе «Счета».": "The account appears in Accounts.",
+  "Карты, которыми уже платили на этом iPhone, добавлены сами. Выбранный счёт получает покупки картой в его валюте. Покупку в другой валюте или неизвестной картой Mora один раз покажет на проверку и запомнит выбранный тогда счёт.": "Cards already used on this iPhone are added automatically. The chosen account receives the card's purchases in its currency. A purchase in another currency or with an unknown card is shown for review once, and Mora remembers the account you choose then.",
+  "Покупки в {0}": "Purchases in {0}",
+  "Ключ может только добавлять расходы: в основной счет или в счета, выбранные для его карт и валют. Он не позволяет читать операции. При потере телефона отзовите ключ.": "The key can only add expenses: to the main account or to the accounts chosen for its cards and currencies. It cannot read transactions. Revoke the key if the phone is lost."
 }

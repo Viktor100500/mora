@@ -13,8 +13,6 @@ struct WalletSetupScreen: View {
     @State private var cards: [WalletCardAssignment] = []
     @State private var confirmDisable = false
     @State private var cardHelp: UUID?
-    /// Accounts in other currencies per card row: a multi-currency card debits the account in the purchase currency.
-    @State private var otherCurrencies: [UUID: [UUID]] = [:]
     /// Exact "Card or Pass" values that Wallet already passed to the action on this iPhone.
     @State private var seenCards: [String] = []
 
@@ -92,12 +90,10 @@ struct WalletSetupScreen: View {
                                         .presentationCompactAdaptation(.popover)
                                 }
                         }
-                        Picker(L("Основной счёт"), selection: $card.account_id) {
+                        Picker(L("Счёт"), selection: $card.account_id) {
                             Text(L("Выберите счёт")).tag(Self.unselected)
                             ForEach(accounts) { Text("\($0.name) · \($0.currency)").tag($0.id) }
                         }
-                        CardCurrencyAccounts(accounts: accounts, main: card.account_id == Self.unselected ? nil : card.account_id,
-                                             selection: Binding(get: { otherCurrencies[card.id] ?? [] }, set: { otherCurrencies[card.id] = $0 }))
                     }
                 }
                 .onDelete { cards.remove(atOffsets: $0) }
@@ -111,16 +107,13 @@ struct WalletSetupScreen: View {
                     }
                 }
             } header: { Text(L("Карты и счета")) } footer: {
-                Text(L("Карты, которыми уже платили на этом iPhone, добавлены сами: выберите для них счета. Карта, которой ещё не платили, появится после первой покупки в «Карты Apple Pay». Покупки неизвестной карты или без карты ждут проверки и не спишутся с другого счёта."))
+                Text(L("Карты, которыми уже платили на этом iPhone, добавлены сами. Выбранный счёт получает покупки картой в его валюте. Покупку в другой валюте или неизвестной картой Mora один раз покажет на проверку и запомнит выбранный тогда счёт."))
             }
             Section {
                 Button(L("Включить отправку с этого iPhone")) {
                     Task {
                         let assignments = cards.map { WalletCardAssignment(id: $0.id, card: $0.card.trimmingCharacters(in: .whitespaces), accountID: $0.account_id) }
-                        let other = Dictionary(uniqueKeysWithValues: cards.map { card in
-                            (card.id, CardCurrencyAccounts.valid(otherCurrencies[card.id] ?? [], main: card.account_id, in: accounts))
-                        }).filter { !$0.value.isEmpty }
-                        if await cloud.enableWalletSender(label: label.trimmingCharacters(in: .whitespaces), cards: assignments, otherCurrencies: other) {
+                        if await cloud.enableWalletSender(label: label.trimmingCharacters(in: .whitespaces), cards: assignments) {
                             sender = WalletSender.current()
                         }
                     }
@@ -139,7 +132,7 @@ struct WalletSetupScreen: View {
     }
 }
 
-/// Wallet cards of every phone key in the shared database and their accounts.
+/// Card labels of every phone key in the shared database and their account per currency.
 private struct WalletCardsSection: View {
     @EnvironmentObject private var store: FinanceStore
     @EnvironmentObject private var cloud: CloudSync
@@ -150,23 +143,23 @@ private struct WalletCardsSection: View {
                 Text(L("Карт пока нет. Включите отправку с этого iPhone и выберите счета для своих карт.")).foregroundStyle(.secondary)
             }
             ForEach(cloud.walletCards) { card in
-                Picker(selection: Binding(get: { card.account_id }, set: { value in Task { await cloud.linkCard(card.id, account: value) } })) {
-                    Text(L("Не выбран")).tag(UUID?.none)
-                    ForEach(store.ledger.accounts.filter { !$0.archived }) { Text($0.name).tag(UUID?.some($0.id)) }
-                } label: {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(card.card.isEmpty ? L("без названия") : card.card)
-                        Text(card.label + (card.pending_count > 0 ? " · " + L("ждут: \(card.pending_count)") : "")).font(.caption).foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(card.card.isEmpty ? L("без названия") : card.card)
+                    Text(card.label + (card.pending_count > 0 ? " · " + L("ждут: \(card.pending_count)") : "")).font(.caption).foregroundStyle(.secondary)
+                    if (card.routes ?? []).isEmpty {
+                        Text(L("Счета появятся после первой покупки в каждой валюте")).font(.caption).foregroundStyle(.orange)
                     }
                 }
-                // Older databases without the multi-currency migration return no account_ids.
-                if let other = card.account_ids {
-                    CardCurrencyAccounts(accounts: store.ledger.accounts.filter { !$0.archived }, main: card.account_id,
-                                         selection: Binding(get: { other }, set: { value in Task { await cloud.setCardAccounts(card.id, accounts: value) } }))
+                ForEach(card.routes ?? [], id: \.currency) { route in
+                    Picker(selection: Binding(get: { store.ledger.account(route.account_id)?.archived == false ? route.account_id : nil },
+                                              set: { value in Task { await cloud.setRoute(.card(card.id), currency: route.currency, account: value) } })) {
+                        Text(L("Не выбран")).tag(UUID?.none)
+                        ForEach(store.ledger.accounts.filter { !$0.archived }) { Text("\($0.name) · \($0.currency)").tag(UUID?.some($0.id)) }
+                    } label: { Text(L("Покупки в \(route.currency)")).padding(.leading, 12) }
                 }
             }
         } header: { Text(L("Карты Apple Pay")) } footer: {
-            Text(L("Покупки картой записываются на выбранный счёт. Покупки новых карт ждут выбора счёта. Карта, которой ещё не платили, появится здесь после первой покупки."))
+            Text(L("Каждая карта и валюта покупки записываются на свой счёт. Покупка в новой валюте или новой картой один раз ждёт выбора счёта."))
         }
     }
 }

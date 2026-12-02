@@ -25,8 +25,16 @@ struct BankAlertDetailScreen: View {
     /// The server card of this message's card label, once the server knows it.
     private var serverCard: CloudWalletCard? { senderToken.flatMap { cloud.walletCard(token: $0, label: alert.card) } }
     /// A purchase of a card without an account would come back as "New card": choose one first.
-    private var routesCard: Bool { editable && !learnOnly && senderToken != nil && alert.wallet != true && !alert.income }
-    private var needsCard: Bool { routesCard && serverCard?.account_id == nil }
+    /// The purchase currency, upper-cased; the account is chosen for this card and currency.
+    private var currency: String { alert.currency.trimmingCharacters(in: .whitespaces).uppercased() }
+    /// The account linked to this card label in this currency, if it is still active.
+    private var routedAccount: Account? {
+        serverCard?.account(for: currency).flatMap { store.ledger.account($0) }.flatMap { $0.archived ? nil : $0 }
+    }
+    private var routesCard: Bool {
+        editable && !learnOnly && senderToken != nil && alert.wallet != true && !alert.income && Locale.isoCurrencyCodeSet.contains(currency)
+    }
+    private var needsCard: Bool { routesCard && routedAccount == nil }
     private var words: [(text: String, range: Range<String.Index>)] {
         var result: [(String, Range<String.Index>)] = []
         var start: String.Index?
@@ -126,7 +134,7 @@ struct BankAlertDetailScreen: View {
         .navigationDestination(isPresented: $linkingCard) {
             if let token = senderToken {
                 CardLinkScreen(card: alert.card, target: serverCard.map { .card($0.id) } ?? .label(token: token, name: alert.card),
-                               currency: alert.currency.isEmpty ? nil : alert.currency, current: serverCard) { _ in
+                               currency: currency, current: routedAccount?.id) { _ in
                     linkingCard = false
                     if recordAfterLink { recordAfterLink = false; confirm() }
                 }
@@ -139,19 +147,16 @@ struct BankAlertDetailScreen: View {
     /// Which account the purchases of this card label go to, by currency.
     @ViewBuilder private var cardSection: some View {
         Section {
-            if let card = serverCard, let id = card.account_id, let account = store.ledger.account(id) {
-                LabeledContent(L("Основной счёт"), value: "\(account.name) · \(account.currency)")
-                ForEach(card.account_ids ?? [], id: \.self) { other in
-                    if let account = store.ledger.account(other) { LabeledContent(account.currency, value: account.name) }
-                }
-                Button(L("Изменить счёт карты")) { linkingCard = true }
+            if let account = routedAccount {
+                LabeledContent(L("Счёт"), value: "\(account.name) · \(account.currency)")
+                Button(L("Изменить счёт")) { linkingCard = true }
             } else {
-                Label(L("Карта ещё не привязана к счёту: без этого покупка снова придёт на проверку как новая карта."),
+                Label(L("Для этой карты в \(currency) счёт ещё не выбран: без него покупка снова придёт на проверку."),
                       systemImage: "creditcard").font(.callout)
                 Button(L("Выбрать или создать счёт")) { linkingCard = true }
             }
-        } header: { Text(L("Карта \(alert.card)")) } footer: {
-            Text(L("Покупка в валюте отдельного счёта карты спишется с него, остальные — с основного счёта с пересчётом."))
+        } header: { Text("\(alert.card) · \(currency)") } footer: {
+            Text(L("Покупки этой картой в \(currency) будут записываться на этот счёт. Для других валют Mora спросит отдельно."))
         }
     }
 

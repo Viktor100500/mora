@@ -1,5 +1,14 @@
 # Changelog
 
+## iPhone 1.0.79 · Mac 1.7.31 · Cloud — 2026-12-01
+
+iPhone 1.0.79 (build 80) · Mac 1.7.31 (build 110) · cloud migration `card_currency_routes`
+
+- A purchase is routed by its card label and currency: each pair, such as "Raiffeisen ··5109 · EUR" and "Raiffeisen ··5109 · RSD", has its own account. A card no longer has a main account or accounts in other currencies. The same applies to Wallet Transaction, Wallet Notification, bank SMS and bank-app notifications.
+- A purchase in a pair without an account waits once. The setup offers only "Create a new account" or "Choose an existing account"; accounts in the purchase currency are listed first, and an account in another currency is converted at the Visa rate. "Same card as one already set up" is removed.
+- Existing links were converted: the main account keeps its own currency and every per-currency account keeps its currency. Purchases in other currencies ask once.
+- The card lists on iPhone and Mac show and change the account per currency. A bank message asks for the account of its card in its currency before "Record and Remember Format".
+
 ## iPhone 1.0.78 — 2026-12-01
 
 iPhone 1.0.78 (build 79) · Mac unchanged
