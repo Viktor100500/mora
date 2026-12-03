@@ -741,6 +741,33 @@ final class CloudSync: ObservableObject {
         return saved
     }
 
+    /// One atomic household decision; another device receives the same ledger and inbox.
+    func resolveDuplicate(_ conflict: CloudCaptureConflict, keeping candidate: UUID?) async -> Bool {
+        var saved = false
+        await operation {
+            guard let id = self.householdID, let store = self.store else { throw CloudAPIError.unauthorized }
+            try await self.syncNow()
+            let local = try await self.diskLedger(), base = try await self.acknowledgedSnapshot()
+            let transactions = try await conflict.transactions(keeping: candidate, in: local, fetch: { amount, from, to, date in
+                try await VisaRateClient.shared.conversion(amount: amount, from: from, to: to, date: date)
+            })
+            let envelope: CloudEnvelope = try await self.rpc("mora_resolve_capture_conflict",
+                CloudResolveCaptureConflict(household: id, conflict: conflict, keep: candidate, transactions: transactions))
+            guard envelope.household_id == id else { throw CloudAPIError.invalidResponse }
+            try await BackgroundWork.shared.perform { try envelope.snapshot.validate() }
+            let url = store.fileURL
+            _ = try await BackgroundWork.shared.perform { try LedgerFile.applyCloud(envelope.snapshot, at: url, mergeAgainst: base) }
+            try await self.saveCheckpoint(envelope)
+            await store.reloadFromDisk()
+            _ = try await self.loadPending(id)
+            self.lastSync = Date()
+            saved = true
+        }
+        // An error (including a stale revision) leaves the form open. Refresh its options.
+        if !saved { await refreshLists() }
+        return saved
+    }
+
     func pause(_ paused: Bool) async {
         await operation {
             enabled = !paused; settings?.enabled = enabled

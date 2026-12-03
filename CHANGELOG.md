@@ -1,5 +1,12 @@
 # Changelog
 
+## Mac 1.7.33 (112), iPhone 1.1.6 (90) — 2026-12-02
+
+- Similar purchases from different linked accounts now ask which account was charged. The review shows each merchant, original amount, card, time and already booked amount, on Mac and iPhone. Choose one account or keep all purchases.
+- Decisions sync atomically across devices, preserve the chosen Visa quote and fee, and remove only the rejected purchase from totals. Retries, concurrent reviewers and older clients cannot book the held purchase again.
+- Matching uses the same phone, original amount and currency, merchant identity and a two-minute window, including legacy senders. Recent already-booked pairs are offered for review without automatically removing either expense.
+- Added synthetic PostgreSQL coverage for both arrival orders, declined-card scenarios, keep-all, stale selections, simultaneous devices and household isolation.
+
 ## iPhone 1.1.5 — 2026-12-02
 
 iPhone 1.1.5 (build 89)

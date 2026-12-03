@@ -220,6 +220,7 @@ enum BankAlertLog {
         candidates = candidates.filter { !$0.sentMerchant.isEmpty }
         let cardKey = BankMessage.normalized(alert.source).lowercased()
         let knownCard = runs.contains { !$0.card.isEmpty && BankMessage.normalized($0.card).lowercased() == cardKey }
+        guard knownCard else { return nil }
         if knownCard {
             candidates = candidates.filter { BankMessage.normalized($0.card).lowercased() == cardKey }
         }

@@ -7,8 +7,12 @@ struct WalletReviewForm: View {
     let capture: CloudCapture
 
     var body: some View {
-        TransactionEditor(walletCapture: capture, ledger: store.ledger)
-            .id(capture.id)
+        if let conflict = capture.potential_duplicate {
+            WalletDuplicateReview(conflict: conflict)
+        } else {
+            TransactionEditor(walletCapture: capture, ledger: store.ledger)
+                .id(capture.id)
+        }
     }
 }
 

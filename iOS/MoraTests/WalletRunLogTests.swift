@@ -14,6 +14,19 @@ final class WalletRunLogTests: XCTestCase {
 
     override func tearDown() { try? FileManager.default.removeItem(at: directory) }
 
+    func testUnknownIssuerCannotSuppressAnotherCardsCompletePurchaseAtTheSamePrice() throws {
+        let alerts = directory.appending(path: "alerts")
+        let wise = try WalletRunLog.record(amount: "$13.08", merchant: "Wholefds Usq 101 4 Union", card: "Wise Card",
+                                          sending: true, at: start, in: directory)
+        let raif = try BankAlertLog.recordWallet(title: "Raiffeisen banka a.d. Beograd", subtitle: "Whole Foods Market", body: "$13.08",
+                                                at: start.addingTimeInterval(15), directory: alerts, walletRuns: [wise])
+        XCTAssertEqual(raif.state, .review, "unknown aliases must reach server account matching")
+        XCTAssertNil(raif.walletRunID)
+        let sameCard = try BankAlertLog.recordWallet(title: "Wise Card", subtitle: "Whole Foods Market", body: "$13.08",
+                                                     at: start.addingTimeInterval(20), directory: alerts, walletRuns: [wise])
+        XCTAssertEqual(sameCard.state, .duplicate, "an explicit matching card still deduplicates locally")
+    }
+
     func testEachRunIsKeptSeparatelyNewestFirst() throws {
         try WalletRunLog.record(amount: " $3.00 ", merchant: "MTA", card: "Chase", sending: false, at: start, in: directory)
         try WalletRunLog.record(amount: "$3.00", merchant: "MTA", card: "Chase", sending: true, at: start, in: directory)

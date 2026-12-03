@@ -1199,5 +1199,15 @@
   "Новая карта или валюта: выберите счёт": "New card or currency: choose an account",
   "Каждая карта и валюта покупки записываются на свой счёт. Покупка в новой валюте или новой картой один раз ждёт выбора счёта.": "Each card and purchase currency is recorded to its own account. A purchase in a new currency or with a new card waits once for you to choose an account.",
   "Счета появятся после первой покупки в каждой валюте": "Accounts appear after the first purchase in each currency",
-  "Выбранный счёт запомнится для покупок этой картой в этой валюте и дальше будет выбираться автоматически.": "The chosen account is remembered for purchases with this card in this currency and picked automatically from now on."
+  "Выбранный счёт запомнится для покупок этой картой в этой валюте и дальше будет выбираться автоматически.": "The chosen account is remembered for purchases with this card in this currency and picked automatically from now on.",
+  "Возможный дубликат": "Possible duplicate",
+  "Возможный дубликат: выберите счёт": "Possible duplicate: choose an account",
+  "Похожие покупки пришли с разных счетов. С какого счёта списать?": "Similar purchases arrived from different accounts. Which account was charged?",
+  "Выберите счёт: останется один расход. Остальные записи этой покупки не будут учитываться.": "Choose an account to keep one expense. The other records of this purchase will not be counted.",
+  "С какого счёта списать?": "Which account was charged?",
+  "Это разные покупки — оставить все": "These are separate purchases — keep all",
+  "Уже учтено:": "Already recorded:",
+  "Счёт недоступен": "Account unavailable",
+  "Проверка покупки": "Review purchase",
+  "Не удалось сохранить выбор. Проверьте подключение и повторите.": "Could not save your choice. Check your connection and try again."
 }

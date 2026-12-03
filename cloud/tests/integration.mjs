@@ -926,6 +926,171 @@ try {
     assert.equal(await rpc(owner,'mora_link_wallet_card',[h,legacy.id,routeUsd]),1);
     assert.deepEqual((await rpc(owner,'mora_list_wallet_cards',[h])).find(c=>c.id===legacy.id).routes.map(r=>r.currency),['EUR','USD']);
   });
+
+  // Cross-account review uses a separate synthetic household. No real data or network.
+  const crossUsd=uuid().toUpperCase(), crossEur=uuid().toUpperCase(), crossThird=uuid().toUpperCase();
+  const crossSnapshot={...snapshot,schemaVersion:5,transactions:[],imports:[],accounts:[
+    {id:crossUsd,name:'Wise Card',currency:'USD',kind:'checking',openingBalance:20,color:'green',archived:false},
+    {id:crossEur,name:'Raiffeisen EUR',currency:'EUR',kind:'checking',openingBalance:100,color:'green',archived:false,conversionFeePercent:1},
+    {id:crossThird,name:'Third USD',currency:'USD',kind:'checking',openingBalance:50,color:'green',archived:false}
+  ]};
+  const crossHouse=await rpc(owner,'mora_create_household',['Cross-account fixture',crossSnapshot]);
+  const crossH=crossHouse.household_id;
+  await rpc(member,'mora_join_household',[await rpc(owner,'mora_create_invitation',[crossH])]);
+  const crossPhone=await rpc(owner,'mora_create_phone_token',[crossH,crossUsd,'Test iPhone 13 mini']);
+  for(const [card,account] of [['Wise',crossUsd],['Raif',crossEur],['Raif notification',crossEur],['Third',crossThird]]) {
+    await rpc(owner,'mora_set_wallet_route',[crossH,null,crossPhone.id,card,'USD',account]);
+  }
+  const crossSend=(card,source='wallet_transaction',merchant='Wholefds Usq 10162',amount='$13.08',at='2026-11-30T21:12:12Z',phone=crossPhone)=>
+    rpc(anon,'mora_capture_payment_from_source',[phone.token,uuid(),amount,'USD',merchant,at,card,source]);
+  const crossPending=()=>rpc(owner,'mora_list_pending',[crossH]);
+  const crossLedger=async()=>(await rpc(owner,'mora_get_household',[crossH])).snapshot;
+  const crossTx=(id,merchant='Wholefds Usq 10162',account=crossEur)=>({
+    id:id.toUpperCase(),date:'2026-11-30T21:12:27Z',merchant,amount:-12.09,accountID:account,kind:'expense',note:'Test purchase',tags:[],
+    conversion:{originalAmount:-13.08,originalCurrency:'USD',accountCurrency:'EUR',rate:0.915330892,bankFeePercent:1,date:'2026-11-30T21:12:27Z',provider:'Visa'}
+  });
+  const historicalWise=await crossSend('Wise','legacy');
+  const historicalRaif=await crossSend('Raif','wallet_transaction','Wholefds Usq 101 4 Union','$13.08','2026-11-30T21:12:27Z');
+  await rpc(owner,'mora_review_capture',[crossH,historicalRaif.id,crossTx(historicalRaif.id)]);
+  assert.equal((await crossLedger()).transactions.length,2);
+  await admin.query(await fs.readFile(path.join(here,'../supabase/migrations/20261203020000_cross_account_duplicate_review.sql'),'utf8'));
+  const conflictOf=async(id)=>(await crossPending()).find(c=>c.potential_duplicate?.candidates.some(o=>o.id===id))?.potential_duplicate;
+  const resolveCross=(g,keep,transactions=[],client=owner)=>rpc(client,'mora_resolve_capture_conflict',[crossH,g.id,g.revision,keep,keep===null,JSON.stringify(transactions)]);
+  await check('existing legacy Wise and converted Raiffeisen become one question without deleting either expense',async()=>{
+    const g=await conflictOf(historicalWise.id);
+    assert(g); assert.equal(g.candidates.length,2);
+    assert.deepEqual(g.candidates.map(c=>c.account_id).sort(),[crossUsd.toLowerCase(),crossEur.toLowerCase()].sort());
+    assert(g.candidates.every(c=>c.currency==='USD' && c.transaction));
+    assert.equal((await crossLedger()).transactions.length,2);
+    assert.equal((await crossPending()).filter(c=>c.potential_duplicate?.id===g.id).length,1);
+    assert.equal((await rpc(member,'mora_list_pending',[crossH])).find(c=>c.potential_duplicate?.id===g.id).potential_duplicate.revision,g.revision);
+    const before=JSON.stringify(await crossLedger());
+    await assert.rejects(()=>rpc(member,'mora_review_capture',[crossH,historicalWise.id,crossTx(historicalWise.id)]));
+    assert.equal(JSON.stringify(await crossLedger()),before,'an older client cannot resolve the question by booking');
+    await resolveCross(g,historicalRaif.id);
+    const remaining=(await crossLedger()).transactions;
+    assert.equal(remaining.length,1); assert.equal(remaining[0].id.toLowerCase(),historicalRaif.id);
+    assert.equal(remaining[0].amount,-12.09); assert.equal(remaining[0].conversion.bankFeePercent,1);
+    assert.equal(await conflictOf(historicalWise.id),undefined);
+    // A retry or a different device cannot reverse the first committed decision.
+    await resolveCross(g,historicalWise.id,[],member);
+    assert.equal((await crossLedger()).transactions.length,1);
+    assert.equal((await crossLedger()).transactions[0].id.toLowerCase(),historicalRaif.id);
+  });
+  let liveWise,liveRaif,liveGroup;
+  await check('new same-price same-merchant purchases on two accounts wait even with a legacy source',async()=>{
+    liveWise=await crossSend('Wise','legacy','Corner Shop');
+    liveRaif=await crossSend('Raif','wallet_transaction','Corner Shop','$13.08','2026-11-30T21:12:27Z');
+    assert.equal(liveWise.state,'recorded'); assert.equal(liveRaif.state,'pending');
+    liveGroup=await conflictOf(liveRaif.id); assert(liveGroup);
+    const row=(await crossPending()).find(c=>c.potential_duplicate?.id===liveGroup.id);
+    assert.equal(row.account_id,'00000000-0000-0000-0000-000000000000','old clients cannot auto-book an unselected account');
+    assert.equal((await crossLedger()).transactions.filter(t=>t.merchant==='Corner Shop').length,1);
+    assert.equal((await rpc(owner,'mora_get_status',[crossH])).pending_count,(await crossPending()).length);
+    const note=await crossSend('Raif notification','wallet_notification','Corner Shop','$13.08','2026-11-30T21:12:35Z');
+    assert.equal(note.state,'duplicate','a third notification of the same Raiffeisen account stays a duplicate');
+    assert.equal((await conflictOf(liveRaif.id)).candidates.length,2,'two accounts produce exactly two choices');
+  });
+  await check('old review/dismiss paths and route changes cannot silently clear an unresolved question',async()=>{
+    await assert.rejects(()=>rpc(member,'mora_review_capture',[crossH,liveRaif.id,crossTx(liveRaif.id,'Corner Shop')]));
+    await assert.rejects(()=>rpc(member,'mora_resolve_capture',[crossH,liveRaif.id,crossEur,'13.08','Corner Shop',true]));
+    await rpc(member,'mora_set_wallet_route',[crossH,null,crossPhone.id,'Raif','USD',crossEur]);
+    assert(await conflictOf(liveRaif.id));
+  });
+  await check('an invalid quote rolls the entire decision back and keeps the first expense',async()=>{
+    const invalid=crossTx(liveRaif.id,'Corner Shop'); invalid.amount=-12.10;
+    const before=JSON.stringify(await crossLedger());
+    await assert.rejects(()=>resolveCross(liveGroup,liveRaif.id,[invalid]));
+    assert.equal(JSON.stringify(await crossLedger()),before);
+    assert(await conflictOf(liveRaif.id));
+    await assert.rejects(()=>resolveCross(liveGroup,uuid()));
+    await assert.rejects(()=>resolveCross(liveGroup,liveRaif.id,[]));
+  });
+  await check('choosing the unbooked Raiffeisen converts once and removes the declined Wise expense',async()=>{
+    await resolveCross(liveGroup,liveRaif.id,[crossTx(liveRaif.id,'Corner Shop')]);
+    const rows=(await crossLedger()).transactions.filter(t=>t.merchant==='Corner Shop');
+    assert.equal(rows.length,1);assert.equal(rows[0].amount,-12.09);assert.equal(rows[0].accountID,crossEur);
+    const duplicates=await rpc(member,'mora_list_capture_duplicates',[crossH]);
+    assert(duplicates.some(c=>c.id===liveWise.id && c.transaction_id===liveRaif.id));
+    assert(duplicates.some(c=>c.merchant==='Corner Shop' && c.id!==liveWise.id && c.transaction_id===liveRaif.id));
+  });
+  await check('reverse arrival order holds two unbooked accounts and choosing Wise needs no EUR quote',async()=>{
+    const raif=await crossSend('Raif','wallet_transaction','Reverse Shop');
+    const wise=await crossSend('Wise','wallet_transaction','Reverse Shop','$13.08','2026-11-30T21:12:27Z');
+    assert.equal(raif.state,'pending');assert.equal(wise.state,'pending');
+    const g=await conflictOf(wise.id);
+    const tx={id:wise.id,date:'2026-11-30T21:12:27Z',merchant:'Reverse Shop',amount:-13.08,accountID:crossUsd,kind:'expense',note:'',tags:[]};
+    await resolveCross(g,wise.id,[tx]);
+    assert.equal((await crossLedger()).transactions.filter(t=>t.merchant==='Reverse Shop').length,1);
+  });
+  await check('keep all records real separate purchases and does not reopen them on later updates',async()=>{
+    const wise=await crossSend('Wise','wallet_transaction','Two Real Purchases');
+    const raif=await crossSend('Raif','bank_sms','Two Real Purchases','$13.08','2026-11-30T21:12:27Z');
+    const g=await conflictOf(raif.id);assert(g);
+    await resolveCross(g,null,[crossTx(raif.id,'Two Real Purchases')]);
+    assert.equal((await crossLedger()).transactions.filter(t=>t.merchant==='Two Real Purchases').length,2);
+    await admin.query('update public.mora_captures set merchant=merchant where id=any($1::uuid[])',[[wise.id,raif.id]]);
+    assert.equal(await conflictOf(wise.id),undefined);
+  });
+  await check('different amount, merchant, currency, phone or time and same-account repeated taps are preserved',async()=>{
+    const first=await crossSend('Wise','wallet_transaction','No False Match');
+    const variants=[
+      await crossSend('Raif','wallet_transaction','No False Match','$13.09'),
+      await crossSend('Raif','wallet_transaction','Different Merchant'),
+      await crossSend('Raif','wallet_transaction','No False Match','$13.08','2026-11-30T21:20:00Z'),
+      await crossSend('Wise','wallet_transaction','No False Match'),
+    ];
+    for(const item of [first,...variants]) assert.equal(await conflictOf(item.id),undefined);
+    const other=await rpc(owner,'mora_create_phone_token',[crossH,crossEur,'Other iPhone']);
+    await rpc(owner,'mora_set_wallet_route',[crossH,null,other.id,'Raif','USD',crossEur]);
+    const separate=await crossSend('Raif','wallet_transaction','No False Match','$13.08','2026-11-30T21:12:12Z',other);
+    assert.equal(await conflictOf(separate.id),undefined);
+    await rpc(owner,'mora_set_wallet_route',[crossH,null,crossPhone.id,'Third','EUR',crossEur]);
+    const euro=await rpc(anon,'mora_capture_payment_from_source',[crossPhone.token,uuid(),'13.08','EUR','No False Match','2026-11-30T21:12:12Z','Third','wallet_transaction']);
+    assert.equal(await conflictOf(euro.id),undefined);
+  });
+  await check('a third account updates one shared question and rejects a stale open form',async()=>{
+    await crossSend('Wise','wallet_transaction','Three Accounts');
+    const raif=await crossSend('Raif','wallet_transaction','Three Accounts');
+    const stale=await conflictOf(raif.id);
+    const third=await crossSend('Third','wallet_transaction','Three Accounts');
+    const fresh=await conflictOf(third.id);
+    assert.equal(fresh.id,stale.id);assert.equal(fresh.candidates.length,3);assert(fresh.revision>stale.revision);
+    await assert.rejects(()=>resolveCross(stale,raif.id,[crossTx(raif.id,'Three Accounts')]));
+    assert.equal((await crossPending()).filter(c=>c.potential_duplicate?.id===fresh.id).length,1);
+    await resolveCross(fresh,raif.id,[crossTx(raif.id,'Three Accounts')]);
+    assert.equal((await crossLedger()).transactions.filter(t=>t.merchant==='Three Accounts').length,1);
+  });
+  await check('two devices choosing different accounts concurrently commit one decision',async()=>{
+    const wise=await crossSend('Wise','wallet_transaction','Concurrent Choice');
+    const raif=await crossSend('Raif','bank_notification','Concurrent Choice');
+    const g=await conflictOf(raif.id);
+    await Promise.all([resolveCross(g,raif.id,[crossTx(raif.id,'Concurrent Choice')],owner),resolveCross(g,wise.id,[],member)]);
+    assert.equal((await crossLedger()).transactions.filter(t=>t.merchant==='Concurrent Choice').length,1);
+    assert.equal(await conflictOf(raif.id),undefined);
+  });
+  await check('late completion also becomes a shared question before automatic booking',async()=>{
+    const wise=await crossSend('Wise','wallet_transaction','');
+    const raif=await crossSend('Raif','wallet_transaction','LateCompletion');
+    assert.equal(await conflictOf(raif.id),undefined);
+    await admin.query('update public.mora_captures set merchant=$2 where id=$1',[wise.id,'LateCompletion']);
+    const g=await conflictOf(wise.id);assert(g);assert.equal(g.candidates.length,2);
+    const tx={id:wise.id,date:'2026-11-30T21:12:12Z',merchant:'LateCompletion',amount:-13.08,accountID:crossUsd,kind:'expense',note:'',tags:[]};
+    await resolveCross(g,wise.id,[tx]);
+    assert.equal((await crossLedger()).transactions.filter(t=>t.merchant==='LateCompletion').length,1);
+  });
+  await check('household isolation protects conflict details and decisions; phone tokens cannot resolve them',async()=>{
+    const wise=await crossSend('Wise','wallet_transaction','Isolated Choice');
+    const raif=await crossSend('Raif','wallet_transaction','Isolated Choice');
+    const g=await conflictOf(raif.id);
+    await denied(()=>rpc(outsider,'mora_list_pending',[crossH]));
+    await denied(()=>resolveCross(g,wise.id,[],outsider));
+    await denied(()=>resolveCross(g,wise.id,[],anon));
+    await denied(()=>owner.query('select * from public.mora_capture_conflicts'));
+    await denied(()=>rpc(owner,'mora_detect_capture_conflict',[null,null]));
+    await resolveCross(g,wise.id);
+  });
+
   assert(saved.includes('-123456789012.123456'));
   await fs.mkdir(path.join(here,'fixtures'),{recursive:true});
   await fs.writeFile(path.join(here,'fixtures/backend-ledger.json'),saved+'\n');
