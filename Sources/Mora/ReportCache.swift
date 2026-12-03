@@ -63,6 +63,7 @@ extension FinanceStore {
         while !Task.isCancelled {
             let cache = reports
             _ = reportAnalytics(in: month, detail: detail, selectedDays: selectedDays)
+            _ = reportCashFlow(in: month, detail: detail, historyMonths: 12, includeCategories: true)
             for task in Array(cache.tasks.values) { await task.value }
             if reports === cache { return }
         }
@@ -121,14 +122,14 @@ extension FinanceStore {
     func reportRecentTransactions(in month: Date) -> [Transaction] {
         prepareReports(in: month); return reports.recent[Dates.month(month)] ?? []
     }
-    func reportCashFlow(in month: Date, detail: TrendDetail) -> CashFlowTimeline? {
+    func reportCashFlow(in month: Date, detail: TrendDetail, historyMonths: Int = 6, includeCategories: Bool = false) -> CashFlowTimeline? {
         let cache = reports, month = Dates.month(month)
-        let key = "cash-flow-\(month.timeIntervalSince1970)-\(detail.rawValue)"
+        let key = "cash-flow-\(month.timeIntervalSince1970)-\(detail.rawValue)-\(historyMonths)-\(includeCategories)"
         if cache.completed.contains(key) { return cache.cashFlows[key] }
         if cache.pending.insert(key).inserted {
             let snapshot = ledger.withoutChangeHistory()
             cache.tasks[key] = Task { @MainActor [weak self] in
-                let timeline = await BackgroundWork.shared.perform { CashFlowTimeline(ledger: snapshot, month: month, detail: detail) }
+                let timeline = await BackgroundWork.shared.perform { CashFlowTimeline(ledger: snapshot, month: month, detail: detail, historyMonths: historyMonths, includeCategories: includeCategories) }
                 guard let self, self.reports === cache, !Task.isCancelled else { return }
                 self.objectWillChange.send()
                 cache.cashFlows[key] = timeline

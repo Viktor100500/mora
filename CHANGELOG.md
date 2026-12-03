@@ -1,5 +1,12 @@
 # Changelog
 
+## Mac 1.7.35 (114) — 2026-12-03
+
+- Analytics income and expense bars now pan horizontally with the same trackpad and wheel handling as Overview. Months starts with twelve months ending in the selected month; Weeks and Days start with that calendar month.
+- Clicking the selected Months, Weeks or Days segment restores its standard viewport, on both Analytics and Overview.
+- Expense bars are split into exact category-colored segments, with a hover breakdown. Currency conversion, archived history, uncategorized purchases and month-split weeks are included; transfers are excluded. Category lists and the ring continue to describe the selected month.
+- Chart scrolling reads a prepared snapshot; it does not scan the ledger on hover or wheel events.
+
 ## Mac 1.7.34 (113), iPhone 1.1.7 (91) — 2026-12-02
 
 - In Analytics, Months mode now calculates expense categories, the category ring and summary for the month selected in the month switcher. The comparison chart still shows twelve months. Category headings explicitly show the selected month.

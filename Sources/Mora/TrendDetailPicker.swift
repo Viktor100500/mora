@@ -27,8 +27,9 @@ extension TrendDetail {
 struct TrendDetailPicker: View {
     @Binding var selection: TrendDetail
     var includesSelectedDates = false
+    var onReselect: (() -> Void)? = nil
     var body: some View {
-        NativeTrendDetailPicker(selection: $selection, details: TrendDetail.allCases.filter { includesSelectedDates || $0 != .selectedDates })
+        NativeTrendDetailPicker(selection: $selection, details: TrendDetail.allCases.filter { includesSelectedDates || $0 != .selectedDates }, onReselect: onReselect)
             .fixedSize()
     }
 }
@@ -36,6 +37,7 @@ struct TrendDetailPicker: View {
 private struct NativeTrendDetailPicker: NSViewRepresentable {
     @Binding var selection: TrendDetail
     var details: [TrendDetail]
+    var onReselect: (() -> Void)?
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -62,7 +64,10 @@ private struct NativeTrendDetailPicker: NSViewRepresentable {
         init(_ parent: NativeTrendDetailPicker) { self.parent = parent }
         @objc func changed(_ control: NSSegmentedControl) {
             guard parent.details.indices.contains(control.selectedSegment) else { return }
-            parent.selection = parent.details[control.selectedSegment]
+            let detail = parent.details[control.selectedSegment]
+            let reselected = detail == parent.selection
+            parent.selection = detail
+            if reselected { parent.onReselect?() }
         }
     }
 }

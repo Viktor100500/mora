@@ -8,6 +8,7 @@ struct DashboardView: View {
     @Binding var page: Page
     @Binding var sheet: EditorSheet?
     @State private var trendDetail: TrendDetail = .months
+    @State private var trendResetID = 0
     @State private var trendPreparation: Task<Void, Never>?
     @State private var trendPlotInset: CGFloat = 0
     private var ledger: Ledger { store.ledger }
@@ -82,8 +83,8 @@ struct DashboardView: View {
             Card(fillsHeight: true) {
                 VStack(alignment: .leading, spacing: 20) {
                     HStack { SectionHeading(title: L("Денежный поток"), subtitle: L("Доходы и расходы")); Spacer(); IconTile(icon: "chart.xyaxis.line", color: "green", size: 29) }
-                    TrendDetailPicker(selection: trendSelection)
-                    TrendChart(ledger: ledger, month: month, cachedTrend: store.reportTrend(ending: month, detail: trendDetail), detail: trendDetail, timeline: store.reportCashFlow(in: month, detail: trendDetail)).frame(minHeight: 250, maxHeight: .infinity)
+                    TrendDetailPicker(selection: trendSelection, onReselect: { trendResetID &+= 1 })
+                    TrendChart(ledger: ledger, month: month, cachedTrend: store.reportTrend(ending: month, detail: trendDetail), detail: trendDetail, timeline: store.reportCashFlow(in: month, detail: trendDetail), resetID: trendResetID).frame(minHeight: 250, maxHeight: .infinity)
                         .onPreferenceChange(ChartPlotInsetKey.self) { if abs(trendPlotInset - $0) > 0.5 { trendPlotInset = $0 } }
                     HStack(spacing: 18) { ChartLegend(color: .moraGreen, title: L("Доходы")); ChartLegend(color: .token("orange"), title: L("Расходы")); Spacer(); Text(currency).font(.caption).foregroundStyle(.secondary) }.padding(.leading, trendPlotInset)
                 }
@@ -266,6 +267,7 @@ struct AnalyticsView: View {
     @State private var analysisPreparation: Task<Void, Never>?
     @State private var incomePlotInset: CGFloat = 0
     @State private var trendDetail: TrendDetail = .months
+    @State private var chartResetID = 0
     private var ledger: Ledger { store.ledger }
     private var periodDescription: String {
         let monthTitle = month.formatted(.dateTime.month(.wide).year().locale(L10n.locale))
@@ -282,7 +284,7 @@ struct AnalyticsView: View {
             Card {
                 VStack(alignment: .leading, spacing: 14) {
                     SectionHeading(title: L("Период анализа"), subtitle: periodDescription)
-                    TrendDetailPicker(selection: detailSelection, includesSelectedDates: true)
+                    TrendDetailPicker(selection: detailSelection, includesSelectedDates: true, onReselect: { chartResetID &+= 1 })
                 }
             }
             BalancedColumns {
@@ -293,10 +295,19 @@ struct AnalyticsView: View {
                             Text(L("Выберите дни в календаре расходов")).font(.callout).foregroundStyle(.secondary)
                                 .frame(maxWidth: .infinity).frame(height: 250)
                         } else {
-                            IncomeExpenseChart(trend: report.trend, detail: trendDetail).frame(height: 250)
-                                .onPreferenceChange(ChartPlotInsetKey.self) { incomePlotInset = $0 }
+                            if let timeline = store.reportCashFlow(in: month, detail: trendDetail, historyMonths: 12, includeCategories: true) {
+                                IncomeExpenseChart(timeline: timeline, selectedTrend: report.trend, currency: ledger.preferences.baseCurrency, resetID: chartResetID)
+                                    .frame(height: 250)
+                                    .onPreferenceChange(ChartPlotInsetKey.self) { incomePlotInset = $0 }
+                            } else { ProgressView().frame(height: 250).frame(maxWidth: .infinity) }
                         }
-                        HStack { ChartLegend(color: .moraGreen, title: L("Доходы")); ChartLegend(color: .token("orange"), title: L("Расходы")) }.padding(.leading, incomePlotInset)
+                        HStack(spacing: 16) {
+                            ChartLegend(color: .moraGreen, title: L("Доходы"))
+                            HStack(spacing: 5) {
+                                Circle().fill(AngularGradient(colors: ledger.categories.filter { $0.kind == .expense }.prefix(5).map { Color.token($0.color) } + [.secondary], center: .center)).frame(width: 8, height: 8)
+                                Text(L("Расходы по категориям")).font(.caption).foregroundStyle(.secondary)
+                            }
+                        }.padding(.leading, incomePlotInset)
                     }
                 }
                 Card(fillsHeight: true) { CategoryChart(ledger: ledger, month: month, cachedTotals: report.categories, cachedExpense: report.summary.expense, subtitle: periodDescription) }
