@@ -118,7 +118,7 @@ begin
   end if;
   update public.mora_capture_conflicts set state='merged',resolved_at=now()
     where household_id=c.household_id and id=any(coalesce(groups,'{}')) and id<>group_id and state='pending';
-  update public.mora_captures set conflict_id=group_id where household_id=c.household_id and id=any(ids) and conflict_id is distinct from group_id;
+  update public.mora_captures set conflict_id=group_id where household_id=c.household_id and id=any(ids) and id<>c.id and conflict_id is distinct from group_id;
   return group_id;
 end $$;
 revoke all on function public.mora_detect_capture_conflict(public.mora_captures,jsonb) from public,anon,authenticated;
@@ -402,6 +402,7 @@ begin
     select snapshot into snap from public.mora_households where id=c.household_id for update;
     if not exists(select 1 from public.mora_captures where id=c.id and conflict_id is not null) then
       group_id:=public.mora_detect_capture_conflict(c,snap);
+      if group_id is not null then update public.mora_captures set conflict_id=group_id where id=c.id; end if;
     end if;
   end loop;
 end $$;
