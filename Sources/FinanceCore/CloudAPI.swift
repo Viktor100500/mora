@@ -97,6 +97,8 @@ public struct CloudCapture: Codable, Identifiable, Equatable, Sendable {
     public var token_id: UUID? = nil
     /// The automation: wallet_transaction, wallet_notification, bank_sms, bank_notification…
     public var source: String? = nil
+    /// A household-wide question which blocks all automatic booking until resolved.
+    public var potential_duplicate: CloudCaptureConflict? = nil
     /// A purchase from a card that has no account yet waits for the user's choice.
     public var awaitsCardLink: Bool { (card_id != nil && card_linked != true) || (card_required == true && card_id == nil) }
 
@@ -104,6 +106,58 @@ public struct CloudCapture: Codable, Identifiable, Equatable, Sendable {
     public init(id: UUID, merchant: String, amount: String, currency: String = "", account_id: UUID, date: Date, label: String = "", card: String? = nil) {
         self.id = id; self.merchant = merchant; self.amount = amount; self.currency = currency
         self.account_id = account_id; self.date = date; self.reason = nil; self.label = label; self.card = card
+    }
+}
+
+/// Server-owned cross-account decision, shared by Mac and iPhone. Revision prevents
+/// an open form from accidentally resolving options which arrived after it opened.
+public struct CloudCaptureConflict: Codable, Equatable, Sendable, Identifiable {
+    public let id: UUID
+    public let revision: Int
+    public let candidates: [CloudCaptureCandidate]
+}
+
+public struct CloudCaptureCandidate: Codable, Equatable, Sendable, Identifiable {
+    public let id: UUID
+    public let merchant: String
+    public let amount: String
+    public let currency: String
+    public let account_id: UUID
+    public let date: Date
+    public let label: String
+    public let card: String?
+    public let transaction: Transaction?
+
+    public var capture: CloudCapture {
+        CloudCapture(id: id, merchant: merchant, amount: amount, currency: currency,
+                     account_id: account_id, date: date, label: label, card: card)
+    }
+}
+
+public struct CloudResolveCaptureConflict: Encodable, Sendable {
+    public let p_household_id: UUID
+    public let p_conflict_id: UUID
+    public let p_revision: Int
+    public let p_keep_capture_id: UUID?
+    public let p_keep_all: Bool
+    public let p_transactions: [Transaction]
+
+    public init(household: UUID, conflict: CloudCaptureConflict, keep: UUID?, transactions: [Transaction]) {
+        p_household_id = household; p_conflict_id = conflict.id; p_revision = conflict.revision
+        p_keep_capture_id = keep; p_keep_all = keep == nil; p_transactions = transactions
+    }
+    // PostgREST requires an explicit null for a nullable argument, not a missing key.
+    private enum CodingKeys: String, CodingKey {
+        case p_household_id, p_conflict_id, p_revision, p_keep_capture_id, p_keep_all, p_transactions
+    }
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(p_household_id, forKey: .p_household_id)
+        try c.encode(p_conflict_id, forKey: .p_conflict_id)
+        try c.encode(p_revision, forKey: .p_revision)
+        try c.encode(p_keep_capture_id, forKey: .p_keep_capture_id)
+        try c.encode(p_keep_all, forKey: .p_keep_all)
+        try c.encode(p_transactions, forKey: .p_transactions)
     }
 }
 

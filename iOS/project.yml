@@ -15,8 +15,8 @@ configFiles:
 settings:
   base:
     SWIFT_VERSION: "6.0"
-    MARKETING_VERSION: "1.1.5"
-    CURRENT_PROJECT_VERSION: "89"
+    MARKETING_VERSION: "1.1.6"
+    CURRENT_PROJECT_VERSION: "90"
     DEAD_CODE_STRIPPING: YES
 targets:
   MoraiOS:
@@ -26,6 +26,8 @@ targets:
       - path: Mora
       # Platform-neutral application layer shared with the macOS app.
       - path: ../Sources/Mora/LedgerRepository.swift
+        group: Shared
+      - path: ../Sources/Mora/WalletDuplicateReview.swift
         group: Shared
       - path: ../Sources/Mora/ChangeDescription.swift
         group: Shared

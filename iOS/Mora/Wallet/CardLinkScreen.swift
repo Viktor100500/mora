@@ -187,7 +187,9 @@ struct WalletReviewFlow: View {
 
     var body: some View {
         Group {
-            if capture.awaitsCardLink, linked == nil, let card = capture.card_id, let currency {
+            if let conflict = capture.potential_duplicate {
+                WalletDuplicateReview(conflict: conflict)
+            } else if capture.awaitsCardLink, linked == nil, let card = capture.card_id, let currency {
                 NavigationStack {
                     CardLinkScreen(card: capture.card ?? "", target: .card(card), currency: currency,
                                    purchase: CardLinkPurchase(amount: capture.amount, currency: currency, merchant: capture.merchant,

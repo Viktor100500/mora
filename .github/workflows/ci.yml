@@ -28,3 +28,28 @@ jobs:
         run: swift test
       - name: Check Python syntax
         run: python3 -m compileall -q scripts mcp cloud/shortcuts
+
+  cloud:
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Install locked cloud test dependencies
+        working-directory: cloud/tests
+        run: npx --yes pnpm@10.20.0 install --frozen-lockfile --ignore-scripts
+      - name: Test disposable PostgreSQL with synthetic data
+        working-directory: cloud/tests
+        run: node integration.mjs
+  ios-build:
+    runs-on: macos-15
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Build iPhone app for simulator
+        run: xcodebuild -project iOS/MoraiOS.xcodeproj -scheme MoraiOS -configuration Debug -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build

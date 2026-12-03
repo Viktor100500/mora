@@ -74,6 +74,7 @@ struct ReviewItem: Identifiable {
     var fromServer = false
 
     var canDeleteLocally: Bool {
+        if case .server(let capture) = origin, capture.potential_duplicate != nil { return false }
         if case .bank(let alert) = origin { return !alert.awaitsWalletReviewUpload || alert.attempts == 0 }
         return true
     }

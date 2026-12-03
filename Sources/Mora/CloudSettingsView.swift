@@ -339,6 +339,7 @@ private struct WalletInboxView: View {
                         HStack(spacing: 8) {
                             Button("Проверить…") { selectedCapture = capture }
                                 .buttonStyle(.borderedProminent).tint(.orange).controlSize(.regular)
+                            if capture.potential_duplicate == nil {
                             Button(role: .destructive) {
                                 Task {
                                     await cloud.resolve(capture, account: capture.account_id,
@@ -353,6 +354,7 @@ private struct WalletInboxView: View {
                             }.buttonStyle(.plain)
                                 .help(L("Удалить покупку без возможности восстановления"))
                                 .accessibilityLabel(L("Удалить покупку из Wallet"))
+                            }
                         }.disabled(cloud.busy)
                     }
                 }

@@ -95,6 +95,7 @@ public struct WalletReviewDraft: Sendable {
     /// A complete purchase is booked without review; until that attempt it is still processing,
     /// not waiting for the user.
     public static func canBookAutomatically(_ capture: CloudCapture, in ledger: Ledger) -> Bool {
+        guard capture.potential_duplicate == nil else { return false }
         // A new card waits for the user's account choice; it is never guessed. A Wallet
         // notification is booked only through a card the user has linked to an account.
         guard capture.wallet_notification != true || capture.card_linked == true, !capture.awaitsCardLink else { return false }
@@ -105,6 +106,7 @@ public struct WalletReviewDraft: Sendable {
 
     public static func automaticTransaction(for capture: CloudCapture, in ledger: Ledger,
         fetch: @Sendable (Decimal, String, String, Date) async throws -> CardConversion) async throws -> Transaction? {
+        guard capture.potential_duplicate == nil else { return nil }
         let externalID = "wallet:" + capture.id.uuidString.lowercased()
         // A lost booking response must preserve its original quote and fee.
         if let existing = ledger.transactions.first(where: { $0.id == capture.id && $0.externalID == externalID }) {
@@ -152,5 +154,23 @@ public struct WalletReviewDraft: Sendable {
         validation.transactions.append(value)
         try validation.validate()
         return value
+    }
+}
+
+public extension CloudCaptureConflict {
+    /// Preserve already-booked amounts, Visa quotes and fees exactly. Only quote
+    /// selected, unbooked options; a failed quote leaves the question unresolved.
+    func transactions(keeping id: UUID?, in ledger: Ledger,
+        fetch: @Sendable (Decimal, String, String, Date) async throws -> CardConversion) async throws -> [Transaction] {
+        let selected = candidates.filter { id == nil || $0.id == id }
+        guard !selected.isEmpty else { throw LedgerError.invalid("Выберите счёт") }
+        var result: [Transaction] = []
+        for candidate in selected where candidate.transaction == nil {
+            guard let tx = try await WalletReviewDraft.automaticTransaction(for: candidate.capture, in: ledger, fetch: fetch) else {
+                throw LedgerError.invalid("Не удалось подготовить операцию для выбранного счёта.")
+            }
+            result.append(tx)
+        }
+        return result
     }
 }
