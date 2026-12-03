@@ -13,13 +13,15 @@ struct TrendChart: View {
     var cachedTrend: [MonthTotal]
     var detail: TrendDetail = .months
     var timeline: CashFlowTimeline? = nil
+    var resetID = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private struct Scope: Hashable {
         var month: Date
         var detail: String
+        var reset: Int
     }
-    private var scope: Scope { Scope(month: Dates.month(month), detail: detail.rawValue) }
+    private var scope: Scope { Scope(month: Dates.month(month), detail: detail.rawValue, reset: resetID) }
 
     var body: some View {
         ZStack {
