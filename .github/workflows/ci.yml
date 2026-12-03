@@ -53,3 +53,8 @@ jobs:
           persist-credentials: false
       - name: Build iPhone app for simulator
         run: xcodebuild -project iOS/MoraiOS.xcodeproj -scheme MoraiOS -configuration Debug -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
+      - name: Test Wallet matching on a dedicated iPhone 13 mini
+        run: |
+          DEVICE=$(xcrun simctl create 'Mora duplicates iPhone 13 mini' com.apple.CoreSimulator.SimDeviceType.iPhone-13-mini)
+          trap 'xcrun simctl delete "$DEVICE"' EXIT
+          xcodebuild -project iOS/MoraiOS.xcodeproj -scheme MoraiOS -configuration Debug -destination "platform=iOS Simulator,id=$DEVICE" -only-testing:MoraiOSTests/WalletRunLogTests -only-testing:MoraiOSTests/BankAlertLogTests CODE_SIGNING_ALLOWED=NO test

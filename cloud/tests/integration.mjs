@@ -955,7 +955,7 @@ try {
   assert.equal((await crossLedger()).transactions.length,2);
   await admin.query(await fs.readFile(path.join(here,'../supabase/migrations/20261203020000_cross_account_duplicate_review.sql'),'utf8'));
   const conflictOf=async(id)=>(await crossPending()).find(c=>c.potential_duplicate?.candidates.some(o=>o.id===id))?.potential_duplicate;
-  const resolveCross=(g,keep,transactions=[],client=owner)=>rpc(client,'mora_resolve_capture_conflict',[crossH,g.id,g.revision,keep,keep===null,transactions]);
+  const resolveCross=(g,keep,transactions=[],client=owner)=>rpc(client,'mora_resolve_capture_conflict',[crossH,g.id,g.revision,keep,keep===null,JSON.stringify(transactions)]);
   await check('existing legacy Wise and converted Raiffeisen become one question without deleting either expense',async()=>{
     const g=await conflictOf(historicalWise.id);
     assert(g); assert.equal(g.candidates.length,2);
