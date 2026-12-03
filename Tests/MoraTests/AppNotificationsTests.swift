@@ -236,10 +236,9 @@ final class AppNotificationsTests: XCTestCase {
         XCTAssertNotNil(regular.activeNotice)
         XCTAssertNotNil(transient.activeNotice)
         XCTAssertNotNil(progress.activeNotice)
-        try await Task.sleep(for: .milliseconds(1_200))
-        XCTAssertNil(regular.activeNotice)
-        XCTAssertNil(transient.activeNotice)
-        XCTAssertNil(progress.activeNotice)
+        try await expectEventually("Completed banners must dismiss after their timers finish") {
+            regular.activeNotice == nil && transient.activeNotice == nil && progress.activeNotice == nil
+        }
         XCTAssertEqual(regular.notifications.events, [failure])
         XCTAssertEqual(progress.notifications.events, [completed])
         XCTAssertTrue(transient.notifications.events.isEmpty)
@@ -252,8 +251,7 @@ final class AppNotificationsTests: XCTestCase {
         let store = try await store(in: directory)
         let first = store.beginProgressNotice("Loading")
         store.finishProgressNotice(first, message: "Imported", dismissAfter: .milliseconds(10))
-        try await Task.sleep(for: .milliseconds(50))
-        XCTAssertNil(store.activeNotice)
+        try await expectEventually("Completed progress must dismiss its banner") { store.activeNotice == nil }
         XCTAssertEqual(store.notifications.events.map(\.message), ["Imported"])
         let second = store.beginProgressNotice("Loading again")
         store.finishProgressNotice(second, message: "Imported again", dismissAfter: .milliseconds(10))
@@ -261,8 +259,7 @@ final class AppNotificationsTests: XCTestCase {
         try await Task.sleep(for: .milliseconds(50))
         XCTAssertEqual(store.activeNotice?.message, "An unrelated edit")
         store.showNotice("Manually reviewed Wallet purchase", dismissAfter: .milliseconds(10))
-        try await Task.sleep(for: .milliseconds(50))
-        XCTAssertNil(store.activeNotice)
+        try await expectEventually("The reviewed purchase banner must dismiss") { store.activeNotice == nil }
         XCTAssertEqual(store.notifications.events.first?.message, "Manually reviewed Wallet purchase")
         store.showTransientNotice("Copied", dismissAfter: .milliseconds(10))
         _ = store.beginProgressNotice("Still loading")
