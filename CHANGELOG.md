@@ -1,5 +1,10 @@
 # Changelog
 
+## Mac 1.7.34 (113), iPhone 1.1.7 (91) — 2026-12-02
+
+- In Analytics, Months mode now calculates expense categories, the category ring and summary for the month selected in the month switcher. The comparison chart still shows twelve months. Category headings explicitly show the selected month.
+- Added regression coverage for November/October switching, cached reports, empty months, exact month boundaries, history lengths and selected-date analysis.
+
 ## Mac 1.7.33 (112), iPhone 1.1.6 (90) — 2026-12-02
 
 - Similar purchases from different linked accounts now ask which account was charged. The review shows each merchant, original amount, card, time and already booked amount, on Mac and iPhone. Choose one account or keep all purchases.

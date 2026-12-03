@@ -82,13 +82,14 @@ public extension Ledger {
         }.filter { $0.amount > 0 }.sorted { $0.amount > $1.amount }
     }
 
-    /// Every analytics visualization shares the same transaction scope.
+    /// Categories and summary describe the selected month (or its selected dates).
+    /// The monthly chart independently keeps the requested history for comparison.
     func analyticsReport(ending month: Date, count: Int = 12, detail: TrendDetail = .months, selectedDays: Set<Int> = []) -> AnalyticsReport {
         var report = AnalyticsReport()
         report.trend = trend(ending: month, count: count, detail: detail, selectedDays: selectedDays)
-        guard let start = report.trend.first?.date else { return report }
         let calendar = Calendar.current
-        let end = calendar.date(byAdding: .month, value: 1, to: Dates.month(month))!
+        let start = Dates.month(month)
+        let end = calendar.date(byAdding: .month, value: 1, to: start)!
         let rows = transactions.filter {
             $0.date >= start && $0.date < end &&
             (detail != .selectedDates || selectedDays.contains(calendar.component(.day, from: $0.date)))
