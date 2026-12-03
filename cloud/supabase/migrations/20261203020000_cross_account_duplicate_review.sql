@@ -65,6 +65,20 @@ language sql stable set search_path = '' as $$
     and public.mora_merchant_names_match(public.mora_merchant_identity(o.merchant),public.mora_merchant_identity(c.merchant))
 $$;
 
+-- Generic words such as "market" or "shop" alone are not merchant identity.
+-- Normalize processor prefixes, abbreviations and known transit aliases first.
+create function public.mora_conflict_merchants_match(a text,b text) returns boolean
+language sql immutable set search_path = '' as $$
+  select x<>'' and y<>'' and (x=y
+    or (least(length(x),length(y))>=5 and (position(x in y)>0 or position(y in x)>0))
+    or (least(length(x),length(y))>=5 and left(x,5)=left(y,5) and left(x,5) ~ '[[:alpha:]]{3}'))
+  from (select regexp_replace(lower(regexp_replace(public.mora_merchant_identity(a),
+          '^(SQ|TST|PAYPAL|SP)[[:space:]]*\*[[:space:]]*','','i')),'[^[:alnum:]]','','g') x,
+        regexp_replace(lower(regexp_replace(public.mora_merchant_identity(b),
+          '^(SQ|TST|PAYPAL|SP)[[:space:]]*\*[[:space:]]*','','i')),'[^[:alnum:]]','','g') y) names
+$$;
+revoke all on function public.mora_conflict_merchants_match(text,text) from public,anon,authenticated;
+
 create function public.mora_detect_capture_conflict(c public.mora_captures, snap jsonb) returns uuid
 language plpgsql set search_path = '' as $$
 declare ids uuid[]; groups uuid[]; group_id uuid;
@@ -82,7 +96,7 @@ begin
       and o.state in ('pending','recorded') and o.account_id<>c.account_id
       and o.currency=c.currency and public.mora_parse_payment_amount(o.amount_text)=public.mora_parse_payment_amount(c.amount_text)
       and abs(extract(epoch from(o.occurred_at-c.occurred_at)))<=120
-      and public.mora_merchant_names_match(public.mora_merchant_identity(o.merchant),public.mora_merchant_identity(c.merchant))
+      and public.mora_conflict_merchants_match(o.merchant,c.merchant)
       and o.card_id is not null and public.mora_route_account(o.card_id,o.currency,snap)=o.account_id
       and exists(select 1 from jsonb_array_elements(snap->'accounts') a
         where (a->>'id')::uuid=o.account_id and not coalesce((a->>'archived')::boolean,false))

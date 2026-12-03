@@ -1069,6 +1069,16 @@ try {
     assert.equal((await crossLedger()).transactions.filter(t=>t.merchant==='Concurrent Choice').length,1);
     assert.equal(await conflictOf(raif.id),undefined);
   });
+  await check('late completion also becomes a shared question before automatic booking',async()=>{
+    const wise=await crossSend('Wise','wallet_transaction','');
+    const raif=await crossSend('Raif','wallet_transaction','LateCompletion');
+    assert.equal(await conflictOf(raif.id),undefined);
+    await admin.query('update public.mora_captures set merchant=$2 where id=$1',[wise.id,'LateCompletion']);
+    const g=await conflictOf(wise.id);assert(g);assert.equal(g.candidates.length,2);
+    const tx={id:wise.id,date:'2026-11-30T21:12:12Z',merchant:'LateCompletion',amount:-13.08,accountID:crossUsd,kind:'expense',note:'',tags:[]};
+    await resolveCross(g,wise.id,[tx]);
+    assert.equal((await crossLedger()).transactions.filter(t=>t.merchant==='LateCompletion').length,1);
+  });
   await check('household isolation protects conflict details and decisions; phone tokens cannot resolve them',async()=>{
     const wise=await crossSend('Wise','wallet_transaction','Isolated Choice');
     const raif=await crossSend('Raif','wallet_transaction','Isolated Choice');
