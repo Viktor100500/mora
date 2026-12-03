@@ -14,10 +14,7 @@ struct AnalyticsScreen: View {
 
     private var periodDescription: String {
         switch detail {
-        case .months:
-            let start = Calendar.current.date(byAdding: .month, value: -11, to: Dates.month(router.month))!
-            return start.monthTitle + " — " + router.month.monthTitle
-        case .weeks, .days: return router.month.monthTitle
+        case .months, .weeks, .days: return router.month.monthTitle
         case .selectedDates:
             return selectedDays.isEmpty ? L("Выберите дни в календаре расходов") : dayList + " · " + router.month.monthTitle
         }
@@ -75,7 +72,7 @@ struct AnalyticsScreen: View {
                     }
                     Card {
                         VStack(alignment: .leading, spacing: 14) {
-                            SectionHeading(title: "Расходы по категориям")
+                            SectionHeading(title: "Расходы по категориям", subtitle: periodDescription)
                             if report.categories.isEmpty {
                                 Text(detail == .selectedDates && selectedDays.isEmpty ? L("Выберите дни в календаре расходов") : L("Пока нет расходов"))
                                     .font(.subheadline).foregroundStyle(.secondary)

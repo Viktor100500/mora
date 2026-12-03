@@ -147,4 +147,25 @@ final class ReportContinuityTests: XCTestCase {
         XCTAssertTrue(store.reports.pending.isEmpty)
     }
 
+    func testMonthlyAnalyticsCacheFollowsSelectedMonthWhileKeepingHistoricalBars() async throws {
+        let (store, directory) = try await fixture()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let october = Dates.parse("2026-10-15")!, november = Dates.parse("2026-11-15")!
+        let account = store.ledger.accounts[0], category = store.ledger.categories[0].id
+        expectTrue(await store.update { ledger in
+            ledger.transactions = [
+                Transaction(date: october, merchant: "October purchase", amount: -1000, accountID: account.id, categoryID: category),
+                Transaction(date: november, merchant: "November purchase", amount: -20, accountID: account.id, categoryID: category)
+            ]
+        })
+        for (month, expense, history) in [(november, Decimal(20), Decimal(1020)), (october, 1000, 1000), (november, 20, 1020)] {
+            await store.prepareAnalyticsForPresentation(in: month, detail: .months, selectedDays: [])
+            let report = store.reportAnalytics(in: month, detail: .months, selectedDays: [])
+            XCTAssertEqual(report.summary.expense, expense)
+            XCTAssertEqual(report.categories.reduce(Decimal(0)) { $0 + $1.amount }, expense)
+            XCTAssertEqual(report.trend.count, 12)
+            XCTAssertEqual(report.trend.reduce(Decimal(0)) { $0 + $1.expense }, history)
+        }
+    }
+
 }

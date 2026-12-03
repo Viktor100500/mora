@@ -270,10 +270,7 @@ struct AnalyticsView: View {
     private var periodDescription: String {
         let monthTitle = month.formatted(.dateTime.month(.wide).year().locale(L10n.locale))
         switch trendDetail {
-        case .months:
-            let start = Calendar.current.date(byAdding: .month, value: -11, to: Dates.month(month))!
-            return start.formatted(.dateTime.month(.wide).year().locale(L10n.locale)) + " — " + monthTitle
-        case .weeks, .days: return monthTitle
+        case .months, .weeks, .days: return monthTitle
         case .selectedDates:
             return daySelection.days.isEmpty ? L("Выберите дни в календаре расходов") : daySelection.dayList + " · " + monthTitle
         }
@@ -302,11 +299,11 @@ struct AnalyticsView: View {
                         HStack { ChartLegend(color: .moraGreen, title: L("Доходы")); ChartLegend(color: .token("orange"), title: L("Расходы")) }.padding(.leading, incomePlotInset)
                     }
                 }
-                Card(fillsHeight: true) { CategoryChart(ledger: ledger, month: month, cachedTotals: report.categories, cachedExpense: report.summary.expense, subtitle: nil) }
+                Card(fillsHeight: true) { CategoryChart(ledger: ledger, month: month, cachedTotals: report.categories, cachedExpense: report.summary.expense, subtitle: periodDescription) }
             }
             Card {
                 VStack(alignment: .leading, spacing: 18) {
-                    SectionHeading(title: L("Расходы по категориям"))
+                    SectionHeading(title: L("Расходы по категориям"), subtitle: periodDescription)
                     if report.categories.isEmpty { Text(trendDetail == .selectedDates && daySelection.days.isEmpty ? L("Выберите дни в календаре расходов") : L("Пока нет расходов")).foregroundStyle(.secondary) }
                     ForEach(report.categories) { total in HStack { IconTile(icon: total.icon, color: total.color, size: 30); Text(total.name).font(.callout); Spacer(); Meter(progress: (total.amount / max(report.summary.expense, 1)).double, color: .token(total.color)).frame(width: 180); FinancialText(DisplayMoney.string(total.amount, currency: ledger.preferences.baseCurrency)).font(.callout.monospacedDigit()).frame(width: 140, alignment: .trailing) } }
                 }

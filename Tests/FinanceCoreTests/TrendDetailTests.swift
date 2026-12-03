@@ -94,15 +94,15 @@ final class TrendDetailTests: XCTestCase {
         XCTAssertTrue(ledger.trend(ending: Dates.parse("2026-02-01")!, detail: .selectedDates, selectedDays: [31]).isEmpty)
     }
 
-    func testSharedAnalyticsScopeChangesCategoriesWithTheChart() {
+    func testAnalyticsCategoryScopeUsesSelectedMonthOrSelectedDates() {
         let ledger = ledger(), month = Dates.parse("2026-10-15")!
         for (detail, days, expense) in [
-            (TrendDetail.months, Set<Int>(), Decimal(1059)),
+            (TrendDetail.months, Set<Int>(), Decimal(60)),
             (.weeks, [], 60), (.days, [], 60), (.selectedDates, [4, 5], 30)
         ] {
             let report = ledger.analyticsReport(ending: month, detail: detail, selectedDays: days)
             XCTAssertEqual(report.summary.expense, expense)
-            XCTAssertEqual(report.trend.reduce(0) { $0 + $1.expense }, expense)
+            XCTAssertEqual(report.trend.reduce(0) { $0 + $1.expense }, detail == .months ? 1059 : expense)
             XCTAssertEqual(report.categories.reduce(0) { $0 + $1.amount }, expense)
         }
         let empty = ledger.analyticsReport(ending: month, detail: .selectedDates)
@@ -110,6 +110,52 @@ final class TrendDetailTests: XCTestCase {
         XCTAssertTrue(empty.categories.isEmpty)
         XCTAssertEqual(empty.summary.expense, 0)
         XCTAssertEqual(empty.summary.income, 0)
+    }
+
+    func testMonthlyCategoriesFollowNovemberAndOctoberWithoutChangingHistoricalChart() {
+        var ledger = ledger()
+        let groceries = Category(name: "Groceries", icon: "basket", color: "green")
+        let housing = Category(name: "Housing", icon: "house", color: "blue")
+        ledger.categories = [groceries, housing]
+        let account = ledger.accounts[0].id
+        ledger.transactions = [
+            Transaction(date: Dates.parse("2026-10-10")!, merchant: "October rent", amount: -1000, accountID: account, categoryID: housing.id),
+            Transaction(date: Dates.parse("2026-11-10")!, merchant: "November groceries", amount: -20, accountID: account, categoryID: groceries.id),
+            Transaction(date: Dates.parse("2026-12-10")!, merchant: "December groceries", amount: -300, accountID: account, categoryID: groceries.id)
+        ]
+        let november = ledger.analyticsReport(ending: Dates.parse("2026-11-15")!, detail: .months)
+        XCTAssertEqual(november.categories.map(\.id), [groceries.id])
+        XCTAssertEqual(november.categories.first?.amount, 20)
+        XCTAssertEqual(november.summary.expense, 20)
+        XCTAssertEqual(november.summary.count, 1)
+        XCTAssertEqual(november.trend.count, 12)
+        XCTAssertEqual(november.trend.reduce(Decimal(0)) { $0 + $1.expense }, 1020)
+        let october = ledger.analyticsReport(ending: Dates.parse("2026-10-15")!, detail: .months)
+        XCTAssertEqual(october.categories.map(\.id), [housing.id])
+        XCTAssertEqual(october.summary.expense, 1000)
+        let september = ledger.analyticsReport(ending: Dates.parse("2026-09-15")!, detail: .months)
+        XCTAssertTrue(september.categories.isEmpty)
+        XCTAssertEqual(september.summary.expense, 0)
+    }
+
+    func testMonthlyCategoryScopeDoesNotDependOnHistoryLengthAndClipsMonthBoundaries() {
+        var ledger = ledger()
+        let month = Dates.month(Dates.parse("2026-11-15")!)
+        let end = Calendar.current.date(byAdding: .month, value: 1, to: month)!
+        let account = ledger.accounts[0].id
+        ledger.transactions = [
+            Transaction(date: month.addingTimeInterval(-1), merchant: "Previous month", amount: -1000, accountID: account),
+            Transaction(date: month, merchant: "First second", amount: -10, accountID: account),
+            Transaction(date: end.addingTimeInterval(-1), merchant: "Last second", amount: -20, accountID: account),
+            Transaction(date: end, merchant: "Next month", amount: -2000, accountID: account)
+        ]
+        for count in [1, 6, 12, 24] {
+            let report = ledger.analyticsReport(ending: month, count: count, detail: .months)
+            XCTAssertEqual(report.categories.reduce(Decimal(0)) { $0 + $1.amount }, 30)
+            XCTAssertEqual(report.summary.expense, 30)
+            XCTAssertEqual(report.summary.count, 2)
+            XCTAssertEqual(report.trend.count, count)
+        }
     }
 
     func testSelectedCategoryReportKeepsAppearanceAndArchivedHistoryButExcludesTransfers() {
