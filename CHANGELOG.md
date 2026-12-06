@@ -1,5 +1,11 @@
 # Changelog
 
+## Mac 1.7.38 (117) — 2026-12-06
+
+- MCP can correct existing expenses and income to the amount a bank actually charged, and change their date or merchant. Foreign purchases keep their original currency and amount with the statement rate, which already includes the bank fee and is not repriced by later fee changes. Same-currency purchase fees are split so the total matches to the cent.
+- MCP can delete entries the user confirms never happened. Corrections and deletions preview first, check the expected current amount, reject the whole batch on a mismatch and can be undone in Mora.
+- The transaction editor labels statement rates as "Bank statement".
+
 ## Mac 1.7.37 (116) — 2026-12-05
 
 - MCP can reconcile a user-confirmed balance with one dated expense or income transaction, without changing the opening balance. Historical context, stale-balance protection, preview, import history and safe retries are included. Final reconciliation amounts are not charged a purchase fee again.

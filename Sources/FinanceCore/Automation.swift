@@ -167,6 +167,10 @@ public struct MoraAutomation {
             return preview(result!, saved: true)
         case "reconcile_balance":
             return try reconcileBalance(arguments)
+        case "update_entries":
+            return try updateEntries(arguments)
+        case "delete_entries":
+            return try deleteEntries(arguments)
         case "create_account":
             let name = try string(arguments, "name", max: 256)
             let currency = try string(arguments, "currency").uppercased()
@@ -312,6 +316,147 @@ public struct MoraAutomation {
         var result: [String: Any] = [:]
         _ = try LedgerFile.mutate(at: fileURL) { ledger in result = try prepare(&ledger, save: true) }
         return result
+    }
+
+    /// Correct the charged amount, date or merchant of existing entries to match a bank statement.
+    /// Every change names the amount it expects to replace, so a stale request never overwrites newer edits.
+    private func updateEntries(_ arguments: [String: Any]) throws -> [String: Any] {
+        _ = try string(arguments, "request_id", max: 128)
+        guard let changes = arguments["changes"] as? [[String: Any]], !changes.isEmpty, changes.count <= 1000 else {
+            throw LedgerError.invalid("Нужны от 1 до 1000 исправлений.")
+        }
+        struct Change { let id: UUID; let expected: Decimal; let amount: Decimal?; let date: Date?; let merchant: String? }
+        var parsed: [Change] = []
+        for (index, change) in changes.enumerated() {
+            do {
+                guard let id = UUID(uuidString: try string(change, "id", max: 64)) else { throw LedgerError.invalid("Некорректный id операции.") }
+                let amount = try string(change, "amount", required: false, max: 80).isEmpty ? nil : try decimal(change, "amount")
+                let date = try optionalDate(change, "date")
+                let merchantText = try string(change, "merchant", required: false, max: 400)
+                guard amount != nil || date != nil || !merchantText.isEmpty else { throw LedgerError.invalid("Укажите новую сумму, дату или название.") }
+                parsed.append(Change(id: id, expected: try decimal(change, "expected_amount"), amount: amount, date: date,
+                                     merchant: merchantText.isEmpty ? nil : merchantText))
+            } catch { throw LedgerError.invalid("Исправление \(index + 1): \(error.localizedDescription)") }
+        }
+        guard Set(parsed.map(\.id)).count == parsed.count else { throw LedgerError.invalid("Одна операция указана несколько раз.") }
+        func apply(_ ledger: inout Ledger) throws -> (before: [Transaction], after: [Transaction]) {
+            var before: [Transaction] = [], after: [Transaction] = []
+            for (number, change) in parsed.enumerated() {
+                guard let index = ledger.transactions.firstIndex(where: { $0.id == change.id }) else {
+                    throw LedgerError.invalid("Исправление \(number + 1): операция не найдена.")
+                }
+                let original = ledger.transactions[index]
+                guard original.kind != .transfer, !original.isBalanceReconciliation, let account = ledger.account(original.accountID) else {
+                    throw LedgerError.invalid("Исправление \(number + 1): переводы и сверки баланса так не меняются.")
+                }
+                var value = original
+                if let merchant = change.merchant { value.merchant = merchant }
+                if let date = change.date, Dates.string(date) != Dates.string(original.date) {
+                    let calendar = Calendar.current
+                    value.date = calendar.startOfDay(for: date).addingTimeInterval(original.date.timeIntervalSince(calendar.startOfDay(for: original.date)))
+                    if value.conversion != nil { value.conversion!.date = calendar.startOfDay(for: date) }
+                }
+                if let amount = change.amount {
+                    guard original.kind == .income ? amount > 0 : amount < 0,
+                          CurrencyPrecision.rounded(amount, currency: account.currency) == amount else {
+                        throw LedgerError.invalid("Исправление \(number + 1): проверьте знак суммы и точность валюты счета \(account.currency).")
+                    }
+                    if amount != original.amount { value = try Self.charging(value, amount, account: account) }
+                }
+                // A retry of an applied change finds the new values instead of the expected ones.
+                let alreadyApplied = value == original && change.expected != original.amount
+                guard original.amount == change.expected || alreadyApplied else {
+                    throw LedgerError.invalid("Исправление \(number + 1): сейчас сумма \(Money.plain(original.amount)) \(account.currency), а не \(Money.plain(change.expected)). Повторите чтение операций.")
+                }
+                ledger.transactions[index] = value
+                before.append(original); after.append(value)
+            }
+            return (before, after)
+        }
+        let dryRun = arguments["dry_run"] as? Bool ?? true
+        var ledger = try load()
+        var result = try apply(&ledger)
+        if !dryRun {
+            let saved = try LedgerFile.mutate(at: fileURL) { current in result = try apply(&current) }
+            ledger = saved
+        }
+        return ["saved": !dryRun, "updated": zip(result.before, result.after).filter { $0 != $1 }.count,
+                "entries": zip(result.before, result.after).map { ["before": entry($0, ledger: ledger), "after": entry($1, ledger: ledger)] }]
+    }
+
+    /// Book an entry at the amount the bank actually charged, keeping the purchase currency and amount.
+    static func charging(_ transaction: Transaction, _ amount: Decimal, account: Account) throws -> Transaction {
+        var value = transaction
+        value.amount = amount
+        if var conversion = value.conversion {
+            // The statement rate already contains the bank fee, so it must not be charged again.
+            conversion.provider = CardConversion.statementProvider
+            conversion.bankFeePercent = nil; conversion.cachedRateDate = nil
+            let ratio = amount / conversion.originalAmount
+            var matched = false
+            for scale in [8, 12, 16] {
+                var raw = ratio, rounded = Decimal()
+                NSDecimalRound(&rounded, &raw, scale, .plain)
+                conversion.rate = rounded
+                if (try? conversion.convertedAmount()) == amount { matched = true; break }
+            }
+            guard matched else { throw LedgerError.invalid("Не удалось подобрать курс списания для суммы \(Money.plain(amount)).") }
+            value.conversion = conversion
+            value.note = conversion.annotating(value.note)
+            value.sameCurrencyFee = nil
+        } else if value.kind == .expense, account.purchaseFeePercent > 0 {
+            let percent = account.purchaseFeePercent
+            let unit = (0..<CurrencyPrecision.minorUnits(for: account.currency)).reduce(Decimal(1)) { value, _ in value / 10 }
+            let base = CurrencyPrecision.rounded(amount / (1 + percent / 100), currency: account.currency)
+            var found: SameCurrencyFee?
+            for candidate in [base, base + unit, base - unit] where candidate < 0 {
+                var fee = SameCurrencyFee(originalAmount: candidate, percent: percent)
+                let adjustment = amount - (try fee.chargedAmount(currency: account.currency))
+                guard abs(adjustment) <= unit else { continue }
+                fee.roundingAdjustment = adjustment == 0 ? nil : adjustment
+                found = fee; break
+            }
+            guard let found, (try found.chargedAmount(currency: account.currency)) == amount else {
+                throw LedgerError.invalid("Не удалось разложить сумму \(Money.plain(amount)) на покупку и комиссию счета.")
+            }
+            value.sameCurrencyFee = found
+        } else {
+            value.sameCurrencyFee = nil
+        }
+        return value
+    }
+
+    /// Remove entries that never happened. Each one must still have the expected amount.
+    private func deleteEntries(_ arguments: [String: Any]) throws -> [String: Any] {
+        _ = try string(arguments, "request_id", max: 128)
+        guard let entries = arguments["entries"] as? [[String: Any]], !entries.isEmpty, entries.count <= 1000 else {
+            throw LedgerError.invalid("Нужны от 1 до 1000 операций.")
+        }
+        var expected: [UUID: Decimal] = [:]
+        for (index, value) in entries.enumerated() {
+            do {
+                guard let id = UUID(uuidString: try string(value, "id", max: 64)) else { throw LedgerError.invalid("Некорректный id операции.") }
+                guard expected[id] == nil else { throw LedgerError.invalid("Операция указана несколько раз.") }
+                expected[id] = try decimal(value, "expected_amount")
+            } catch { throw LedgerError.invalid("Операция \(index + 1): \(error.localizedDescription)") }
+        }
+        func remove(_ ledger: inout Ledger) throws -> [Transaction] {
+            let found = ledger.transactions.filter { expected[$0.id] != nil }
+            guard found.count == expected.count else {
+                throw LedgerError.invalid("Не найдено операций: \(expected.count - found.count). Возможно, они уже удалены. Повторите чтение операций.")
+            }
+            for value in found where value.amount != expected[value.id] {
+                throw LedgerError.invalid("У операции «\(value.merchant)» сейчас сумма \(Money.plain(value.amount)), а не \(Money.plain(expected[value.id]!)). Повторите чтение операций.")
+            }
+            ledger.transactions.removeAll { expected[$0.id] != nil }
+            return found
+        }
+        let dryRun = arguments["dry_run"] as? Bool ?? true
+        var ledger = try load()
+        let snapshot = ledger
+        var removed = try remove(&ledger)
+        if !dryRun { _ = try LedgerFile.mutate(at: fileURL) { current in removed = try remove(&current) } }
+        return ["saved": !dryRun, "deleted": removed.count, "entries": removed.map { entry($0, ledger: snapshot) }]
     }
 
     private func table(_ command: String, arguments: [String: Any]) throws -> CSVTable {

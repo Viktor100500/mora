@@ -13,6 +13,9 @@ public struct CardConversion: Codable, Equatable, Sendable {
     public var rate: Decimal
     public var date: Date
     public var provider: String = "Visa"
+    /// The bank's own charged amount from a statement; its rate already includes every fee.
+    public static let statementProvider = "Statement"
+    public var isStatement: Bool { provider == Self.statementProvider }
     /// Snapshot of the account fee at booking time, independent of later settings.
     public var bankFeePercent: Decimal? = nil
     public var feePercent: Decimal { bankFeePercent ?? 0 }
@@ -23,6 +26,10 @@ public struct CardConversion: Codable, Equatable, Sendable {
         cachedRateDate.map { "Visa: использован сохранённый курс от \(Dates.string($0))." }
     }
     public func annotating(_ note: String) -> String {
+        if isStatement {
+            let source = "Сумма по выписке банка: 1 \(originalCurrency) = \(Money.plain(rate)) \(accountCurrency)."
+            return note.contains(source) ? note : [note, source].filter { !$0.isEmpty }.joined(separator: "\n")
+        }
         if provider == "Manual" {
             let source = "Курс вручную: 1 \(originalCurrency) = \(Money.plain(rate)) \(accountCurrency)."
             return note.contains(source) ? note : [note, source].filter { !$0.isEmpty }.joined(separator: "\n")
@@ -54,6 +61,7 @@ public struct CardConversion: Codable, Equatable, Sendable {
 
     public func applyingFee(of account: Account) -> CardConversion {
         var value = self
+        if isStatement { return value }
         value.bankFeePercent = originalAmount < 0 && account.bankFeePercent != 0 ? account.bankFeePercent : nil
         return value
     }

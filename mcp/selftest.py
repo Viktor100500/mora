@@ -31,7 +31,7 @@ async def exercise_stdio(directory: Path) -> None:
             initialized = await session.initialize()
             assert initialized.serverInfo.name == "Mora"
             listing = await session.list_tools()
-            assert len(listing.tools) == 12
+            assert len(listing.tools) == 14
             assert all(t.inputSchema.get("type") == "object" for t in listing.tools)
             resources = await session.list_resources()
             assert {str(r.uri) for r in resources.resources} == {"mora://context", "mora://csv-format"}
@@ -80,6 +80,23 @@ async def exercise_stdio(directory: Path) -> None:
             assert historical["balance_date"] == "2020-01-01"
             assert historical["accounts"][0]["balance"] == "1000"
             assert historical["accounts"][0]["opening_balance"] == "1000"
+            # Statement corrections and deletions preview first, check the expected amount and never duplicate.
+            coffees = [e for e in (await successful(session, "mora_list_entries", {}))["entries"] if e["merchant"] == 'Кофе, "утро"']
+            correction = {"request_id": "stdio-fix", "changes": [{"id": coffees[0]["id"], "expected_amount": "-125.5", "amount": "-130", "merchant": "Кофе"}]}
+            assert not (await successful(session, "mora_update_entries", correction))["saved"]
+            assert (await successful(session, "mora_update_entries", dict(correction, dry_run=True)))["updated"] == 1
+            assert (await successful(session, "mora_update_entries", dict(correction, dry_run=False)))["updated"] == 1
+            assert (await successful(session, "mora_update_entries", dict(correction, dry_run=False)))["updated"] == 0
+            stale = {"request_id": "stdio-stale", "changes": [{"id": coffees[1]["id"], "expected_amount": "-1", "amount": "-2"}], "dry_run": False}
+            assert (await session.call_tool("mora_update_entries", stale)).isError
+            removal = {"request_id": "stdio-delete", "entries": [{"id": coffees[1]["id"], "expected_amount": "-125.5"}]}
+            assert (await successful(session, "mora_delete_entries", removal))["deleted"] == 1
+            assert (await successful(session, "mora_list_entries", {}))["total"] == 3
+            assert (await successful(session, "mora_delete_entries", dict(removal, dry_run=False)))["saved"]
+            assert (await session.call_tool("mora_delete_entries", dict(removal, dry_run=False))).isError
+            remaining = (await successful(session, "mora_list_entries", {}))["entries"]
+            assert len(remaining) == 2 and any(e["merchant"] == "Кофе" and e["amount"] == "-130" for e in remaining)
+            readonly_ids = [e["id"] for e in remaining if e["merchant"] == "Кофе"]
             numeric = dict(entry, amount=42)
             assert (await session.call_tool("mora_add_entries", {"request_id": "not-string", "entries": [numeric]})).isError
     # A read-only server rejects writes even when a client calls them directly.
@@ -87,11 +104,16 @@ async def exercise_stdio(directory: Path) -> None:
     async with stdio_client(parameters) as streams:
         async with ClientSession(*streams) as session:
             await session.initialize()
-            assert (await successful(session, "mora_list_entries", {}))["total"] == 3
-            readonly_preview = dict(reconciliation, request_id="readonly-preview", expected_balance="700", target_balance="680")
+            assert (await successful(session, "mora_list_entries", {}))["total"] == 2
+            readonly_fix = {"request_id": "readonly-fix", "changes": [{"id": readonly_ids[0], "expected_amount": "-130", "amount": "-131"}]}
+            assert not (await successful(session, "mora_update_entries", readonly_fix))["saved"]
+            assert (await session.call_tool("mora_update_entries", dict(readonly_fix, dry_run=False))).isError
+            readonly_delete = {"request_id": "readonly-delete", "entries": [{"id": readonly_ids[0], "expected_amount": "-130"}], "dry_run": False}
+            assert (await session.call_tool("mora_delete_entries", readonly_delete)).isError
+            readonly_preview = dict(reconciliation, request_id="readonly-preview", expected_balance="821", target_balance="800")
             assert not (await successful(session, "mora_reconcile_balance", readonly_preview))["saved"]
             assert (await session.call_tool("mora_reconcile_balance", dict(readonly_preview, dry_run=False))).isError
-            assert (await successful(session, "mora_list_entries", {}))["total"] == 3
+            assert (await successful(session, "mora_list_entries", {}))["total"] == 2
             assert (await session.call_tool("mora_create_account", {"name": "Forbidden", "currency": "USD", "opening_balance": "0"})).isError
 
 
@@ -129,7 +151,7 @@ async def exercise_http(directory: Path) -> None:
                 async with streamable_http_client(url, http_client=client) as streams:
                     async with ClientSession(streams[0], streams[1]) as session:
                         await session.initialize()
-                        assert len((await session.list_tools()).tools) == 12
+                        assert len((await session.list_tools()).tools) == 14
                         context = await successful(session, "mora_context", {})
                         assert len(context["accounts"]) == 2
                         account = await successful(session, "mora_create_account", {"name": "HTTP USD", "currency": "USD", "opening_balance": "10"})

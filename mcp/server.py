@@ -27,6 +27,21 @@ READ = ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=
 WRITE = ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False)
 
 
+class EntryChange(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: Annotated[str, Field(min_length=36, max_length=36, description="Internal UUID from mora_list_entries.")]
+    expected_amount: Annotated[Money, Field(description="The entry's current amount in its account currency, exactly as mora_list_entries returned it.")]
+    amount: Annotated[str, Field(pattern=r"^(?:-?[0-9]+(?:\.[0-9]+)?)?$", max_length=80, description="New amount actually charged in the account currency, fees included. Expense negative, income positive. Empty keeps the amount.")] = ""
+    date: Annotated[str, Field(pattern=r"^(?:\d{4}-\d{2}-\d{2})?$", description="New date YYYY-MM-DD. Empty keeps the date.")] = ""
+    merchant: Annotated[str, Field(max_length=400, description="New merchant name. Empty keeps the name.")] = ""
+
+
+class EntryRemoval(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: Annotated[str, Field(min_length=36, max_length=36, description="Internal UUID from mora_list_entries.")]
+    expected_amount: Annotated[Money, Field(description="The entry's current amount in its account currency, exactly as mora_list_entries returned it.")]
+
+
 class Entry(BaseModel):
     model_config = ConfigDict(extra="forbid")
     date: ISODate
@@ -58,7 +73,7 @@ def create_server(bridge_path: Path, data_dir: Path | None = None, port: int = 8
 
     def invoke(command: str, arguments: dict[str, Any]) -> dict[str, Any]:
         if read_only and command not in {"context", "preview_entries", "monthly_summary", "list_entries"}:
-            if command not in {"import_csv", "reassign_entries", "reconcile_balance"} or not arguments.get("dry_run", True):
+            if command not in {"import_csv", "reassign_entries", "reconcile_balance", "update_entries", "delete_entries"} or not arguments.get("dry_run", True):
                 raise ToolError("Этот сервер запущен в режиме только чтения.")
         payload = json.dumps({"command": command, "arguments": arguments}, ensure_ascii=False)
         if len(payload.encode("utf-8")) > 3_000_000:
@@ -113,6 +128,24 @@ def create_server(bridge_path: Path, data_dir: Path | None = None, port: int = 8
     ) -> dict[str, Any]:
         """Correct existing expense/income entries to an account explicitly selected by the user. Supply their internal UUIDs and expected current account. Mora automatically converts original amounts using Visa; preserves IDs, categories and notes, and attaches untracked entries to import history. First dry_run=true, then false. Atomic; stale or missing entries fail. Does not transfer bank funds."""
         return await call("reassign_entries", {"request_id": request_id, "transaction_ids": transaction_ids, "expected_account": expected_account, "account": account, "dry_run": dry_run})
+
+    @mcp.tool(annotations=WRITE)
+    async def mora_update_entries(
+        request_id: RequestID,
+        changes: Annotated[list[EntryChange], Field(min_length=1, max_length=1000)],
+        dry_run: bool = True,
+    ) -> dict[str, Any]:
+        """Correct existing expense/income entries the user explicitly asked to fix, for example to the amount a bank statement shows. amount is the total actually charged in the account currency, fees included; Mora keeps the purchase currency and amount and stores the statement rate, or splits a same-currency account fee so the total matches exactly. Also changes date or merchant. Never use it to record a new purchase or to change an account (use mora_reassign_entries). Each change names expected_amount from mora_list_entries; stale entries fail. Transfers and balance reconciliations are rejected. First dry_run=true, then false with the same arguments. Atomic and undoable in Mora."""
+        return await call("update_entries", {"request_id": request_id, "changes": [c.model_dump() for c in changes], "dry_run": dry_run})
+
+    @mcp.tool(annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=False, openWorldHint=False))
+    async def mora_delete_entries(
+        request_id: RequestID,
+        entries: Annotated[list[EntryRemoval], Field(min_length=1, max_length=1000)],
+        dry_run: bool = True,
+    ) -> dict[str, Any]:
+        """Delete entries only when the user explicitly confirms that these exact operations did not happen on this account. Each entry names expected_amount from mora_list_entries; stale or missing entries fail and nothing is deleted. A payment made from another account is moved with mora_reassign_entries instead. First dry_run=true and show the user what will be removed, then false with the same arguments. Atomic and undoable in Mora; does not cancel bank payments."""
+        return await call("delete_entries", {"request_id": request_id, "entries": [e.model_dump() for e in entries], "dry_run": dry_run})
 
     @mcp.tool(annotations=WRITE)
     async def mora_reconcile_balance(

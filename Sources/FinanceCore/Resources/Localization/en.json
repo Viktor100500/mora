@@ -1195,6 +1195,8 @@
   "Ввести курс вручную": "Enter rate manually",
   "{0} · 1 {1} = {2} {3} · {4}": "{0} · 1 {1} = {2} {3} · {4}",
   "Курс вручную: 1 {0} = {1} {2}.": "Manual exchange rate: 1 {0} = {1} {2}.",
+  "По выписке": "Bank statement",
+  "Сумма по выписке банка: 1 {0} = {1} {2}.": "Bank statement amount: 1 {0} = {1} {2}.",
   "Исходная сумма: {0}": "Original amount: {0}",
   "Новая карта или валюта: выберите счёт": "New card or currency: choose an account",
   "Каждая карта и валюта покупки записываются на свой счёт. Покупка в новой валюте или новой картой один раз ждёт выбора счёта.": "Each card and purchase currency is recorded to its own account. A purchase in a new currency or with a new card waits once for you to choose an account.",
