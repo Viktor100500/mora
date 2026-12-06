@@ -59,7 +59,8 @@ final class CashFlowScaleTests: XCTestCase {
                 LineMark(x: .value("X", 0), y: .value("Amount", 1000))
                 LineMark(x: .value("X", 1), y: .value("Amount", 1000))
             }
-            .foregroundStyle(Color.blue).chartXAxis(.hidden).chartYAxis(.hidden)
+            // Pixel detection below needs a fixed color, independent of semantic blue and display profiles.
+            .foregroundStyle(Color(.sRGB, red: 0, green: 0, blue: 1)).chartXAxis(.hidden).chartYAxis(.hidden)
             .modifier(CashFlowScaleModifier(scale: state.scale))
             .frame(width: 420, height: 260).padding(20).background(.white)
         }
