@@ -17,7 +17,8 @@ if [[ ! -f "$MORA_BUILD_ROOT/MCP/app-revision" ]]; then
   exit 1
 fi
 APP_REVISION=$(<"$MORA_BUILD_ROOT/MCP/app-revision")
-SCOPE=$(python3 scripts/mcp-scope.py "$APP_REVISION" HEAD)
+# Nothing changed since the app build: the bridge is simply rebuilt from the same sources.
+SCOPE=$([[ "$(git rev-parse "$APP_REVISION")" == "$(git rev-parse HEAD)" ]] && print mcp || python3 scripts/mcp-scope.py "$APP_REVISION" HEAD)
 if [[ "$SCOPE" != mcp ]]; then
   print -u2 "С момента сборки приложения ($APP_REVISION) изменилось не только MCP. Нужен полный релиз: zsh scripts/build-app.sh"
   exit 1
