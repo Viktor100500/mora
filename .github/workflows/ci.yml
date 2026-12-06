@@ -29,6 +29,14 @@ jobs:
           swift --version
       - name: Test Swift
         run: swift test
+      - name: Test native MoraBridge with disposable data
+        run: python3 mcp/bridge_selftest.py
+      - name: Install MCP test dependencies
+        run: |
+          python3 -m venv .venv
+          .venv/bin/python -m pip install -r mcp/requirements.txt
+      - name: Test MCP stdio and authenticated HTTP with disposable data
+        run: .venv/bin/python mcp/selftest.py
       - name: Check Python syntax
         run: python3 -m compileall -q scripts mcp cloud/shortcuts
       - name: Install locked cloud test dependencies

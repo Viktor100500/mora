@@ -71,6 +71,8 @@ public struct Transaction: Identifiable, Codable, Equatable, Sendable {
     /// A transfer's remaining leg after the other account was deleted.
     public var removedTransferAccountName: String?
     public var isStandaloneTransfer: Bool { kind == .transfer && removedTransferAccountName != nil }
+    /// A reconciliation records an already charged total, not a purchase to reprice with bank fees.
+    public var isBalanceReconciliation: Bool { externalID?.hasPrefix("mcp:balance-reconciliation:") == true }
     public init(id: UUID = UUID(), date: Date, merchant: String, amount: Decimal, accountID: UUID, categoryID: UUID? = nil, kind: TransactionKind = .expense, note: String = "", tags: [String] = [], destinationAccountID: UUID? = nil, destinationAmount: Decimal? = nil, externalID: String? = nil, recurrenceID: UUID? = nil, importBatchID: UUID? = nil) {
         self.id = id; self.date = date; self.merchant = merchant; self.amount = amount; self.accountID = accountID; self.categoryID = categoryID; self.kind = kind; self.note = note; self.tags = tags; self.destinationAccountID = destinationAccountID; self.destinationAmount = destinationAmount; self.externalID = externalID; self.recurrenceID = recurrenceID; self.importBatchID = importBatchID
     }

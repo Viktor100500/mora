@@ -31,7 +31,7 @@ async def exercise_stdio(directory: Path) -> None:
             initialized = await session.initialize()
             assert initialized.serverInfo.name == "Mora"
             listing = await session.list_tools()
-            assert len(listing.tools) == 11
+            assert len(listing.tools) == 12
             assert all(t.inputSchema.get("type") == "object" for t in listing.tools)
             resources = await session.list_resources()
             assert {str(r.uri) for r in resources.resources} == {"mora://context", "mora://csv-format"}
@@ -67,6 +67,19 @@ async def exercise_stdio(directory: Path) -> None:
             resource = await session.read_resource("mora://context")
             assert "Test bank, Test" in resource.contents[0].text
             assert (await successful(session, "mora_monthly_summary", {"month": context["today"][:7]}))["rates_missing"] == ["EUR", "RSD"]
+            # Reconciliation is a dated transaction; preview is read-only and retries are safe.
+            reconciliation = {"request_id": "stdio-reconcile", "account": "Test bank, Test", "currency": "RSD", "date": context["today"], "expected_balance": "749", "target_balance": "700", "type": "expense", "category": "Продукты", "note": "User-confirmed missing groceries"}
+            preview = await successful(session, "mora_reconcile_balance", reconciliation)
+            assert not preview["saved"] and preview["adjustment"] == "-49"
+            assert (await successful(session, "mora_list_entries", {}))["total"] == 2
+            committed = dict(reconciliation, dry_run=False)
+            assert (await successful(session, "mora_reconcile_balance", committed))["imported"] == 1
+            assert (await successful(session, "mora_reconcile_balance", committed))["duplicates"] == 1
+            assert (await session.call_tool("mora_reconcile_balance", dict(committed, target_balance="690"))).isError
+            historical = await successful(session, "mora_context", {"as_of_date": "2020-01-01"})
+            assert historical["balance_date"] == "2020-01-01"
+            assert historical["accounts"][0]["balance"] == "1000"
+            assert historical["accounts"][0]["opening_balance"] == "1000"
             numeric = dict(entry, amount=42)
             assert (await session.call_tool("mora_add_entries", {"request_id": "not-string", "entries": [numeric]})).isError
     # A read-only server rejects writes even when a client calls them directly.
@@ -74,7 +87,11 @@ async def exercise_stdio(directory: Path) -> None:
     async with stdio_client(parameters) as streams:
         async with ClientSession(*streams) as session:
             await session.initialize()
-            assert (await successful(session, "mora_list_entries", {}))["total"] == 2
+            assert (await successful(session, "mora_list_entries", {}))["total"] == 3
+            readonly_preview = dict(reconciliation, request_id="readonly-preview", expected_balance="700", target_balance="680")
+            assert not (await successful(session, "mora_reconcile_balance", readonly_preview))["saved"]
+            assert (await session.call_tool("mora_reconcile_balance", dict(readonly_preview, dry_run=False))).isError
+            assert (await successful(session, "mora_list_entries", {}))["total"] == 3
             assert (await session.call_tool("mora_create_account", {"name": "Forbidden", "currency": "USD", "opening_balance": "0"})).isError
 
 
@@ -112,11 +129,15 @@ async def exercise_http(directory: Path) -> None:
                 async with streamable_http_client(url, http_client=client) as streams:
                     async with ClientSession(streams[0], streams[1]) as session:
                         await session.initialize()
-                        assert len((await session.list_tools()).tools) == 11
+                        assert len((await session.list_tools()).tools) == 12
                         context = await successful(session, "mora_context", {})
                         assert len(context["accounts"]) == 2
                         account = await successful(session, "mora_create_account", {"name": "HTTP USD", "currency": "USD", "opening_balance": "10"})
                         assert account["status"] == "created"
+                        reconciliation = {"request_id": "http-reconcile", "account": "HTTP USD", "currency": "USD", "date": context["today"], "expected_balance": "10", "target_balance": "12", "type": "income", "category": "Зарплата", "note": "User-confirmed missing salary"}
+                        assert not (await successful(session, "mora_reconcile_balance", reconciliation))["saved"]
+                        assert (await successful(session, "mora_reconcile_balance", dict(reconciliation, dry_run=False)))["imported"] == 1
+
         finally:
             process.terminate()
             process.wait(timeout=10)

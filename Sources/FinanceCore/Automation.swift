@@ -75,8 +75,8 @@ public struct MoraAutomation {
         let target = try account(named: targetName, ledger: initial)
         let expected = try account(named: expectedName, ledger: initial)
         let originals = initial.transactions.filter { ids.contains($0.id) }
-        guard originals.count == ids.count, originals.allSatisfy({ $0.kind != .transfer && ($0.accountID == expected.id || $0.accountID == target.id) }) else {
-            throw LedgerError.invalid("Операции не найдены, являются переводами или находятся на другом счете.")
+        guard originals.count == ids.count, originals.allSatisfy({ $0.kind != .transfer && !$0.isBalanceReconciliation && ($0.accountID == expected.id || $0.accountID == target.id) }) else {
+            throw LedgerError.invalid("Операции не найдены, являются переводами или сверками баланса, либо находятся на другом счете.")
         }
         var values: [Transaction] = []
         var rates: [String: CardConversion] = [:]
@@ -127,10 +127,12 @@ public struct MoraAutomation {
         switch command {
         case "context":
             let ledger = try load()
+            let balanceDate = try optionalDate(arguments, "as_of_date") ?? Date()
             return [
                 "today": Dates.string(Date()), "time_zone": TimeZone.current.identifier,
+                "balance_date": Dates.string(balanceDate),
                 "base_currency": ledger.preferences.baseCurrency,
-                "accounts": ledger.accounts.map { ["id": $0.id.uuidString, "name": $0.name, "currency": $0.currency, "kind": $0.kind.rawValue, "opening_balance": Money.plain($0.openingBalance), "balance": Money.plain(ledger.balance($0)), "archived": $0.archived, "conversion_fee_percent": Money.plain($0.bankFeePercent)] as [String: Any] },
+                "accounts": ledger.accounts.map { ["id": $0.id.uuidString, "name": $0.name, "currency": $0.currency, "kind": $0.kind.rawValue, "opening_balance": Money.plain($0.openingBalance), "balance": Money.plain(ledger.balance($0, through: balanceDate)), "archived": $0.archived, "conversion_fee_percent": Money.plain($0.bankFeePercent)] as [String: Any] },
                 "categories": ledger.categories.map { ["name": $0.name, "type": $0.kind.rawValue] },
                 "budgets": ledger.budgets.map { ["category": ledger.category($0.categoryID)?.name ?? "", "limit": Money.plain($0.limit)] },
                 "goals": ledger.goals.map { ["name": $0.name, "target": Money.plain($0.target), "saved": Money.plain($0.saved), "deadline": Dates.string($0.deadline)] },
@@ -163,6 +165,8 @@ public struct MoraAutomation {
                 result = prepared
             }
             return preview(result!, saved: true)
+        case "reconcile_balance":
+            return try reconcileBalance(arguments)
         case "create_account":
             let name = try string(arguments, "name", max: 256)
             let currency = try string(arguments, "currency").uppercased()
@@ -237,6 +241,79 @@ public struct MoraAutomation {
         default: throw LedgerError.invalid("Неизвестная команда.")
         }
     }
+    /// Reconcile an explicitly classified difference without rewriting the account's history.
+    private func reconcileBalance(_ arguments: [String: Any]) throws -> [String: Any] {
+        let request = try string(arguments, "request_id", max: 128)
+        let id = try stableID(arguments, namespace: "balance-reconciliation:")
+        let name = try string(arguments, "account", max: 256)
+        let currency = try string(arguments, "currency").uppercased()
+        let date = try isoDate(arguments, "date")
+        let expected = try decimal(arguments, "expected_balance")
+        let target = try decimal(arguments, "target_balance")
+        let categoryName = try string(arguments, "category", max: 256)
+        let reason = try string(arguments, "note", max: 16_000)
+        guard let kind = TransactionKind(rawValue: try string(arguments, "type")), kind != .transfer else {
+            throw LedgerError.invalid("Для сверки явно укажите expense или income и подтвержденную категорию. Переводы записывайте отдельно.")
+        }
+        guard Locale.isoCurrencyCodeSet.contains(currency), !expected.isNaN, !target.isNaN,
+              CurrencyPrecision.rounded(expected, currency: currency) == expected,
+              CurrencyPrecision.rounded(target, currency: currency) == target else {
+            throw LedgerError.invalid("Укажите остатки с точностью до минимальной единицы валюты счета.")
+        }
+        let delta = target - expected
+        guard !delta.isNaN, delta == 0 || (kind == .expense ? delta < 0 : delta > 0) else {
+            throw LedgerError.invalid("Тип операции не соответствует разнице остатков. Неизвестное поступление нельзя автоматически считать доходом.")
+        }
+        let dryRun = arguments["dry_run"] as? Bool ?? true
+        func prepare(_ ledger: inout Ledger, save: Bool) throws -> [String: Any] {
+            let account = try account(named: name, ledger: ledger)
+            guard account.currency == currency else { throw LedgerError.invalid("Валюта сверки не совпадает с валютой счета.") }
+            let categories = ledger.categories.filter { equal($0.name, categoryName) && $0.kind == kind }
+            guard categories.count == 1 else { throw LedgerError.invalid("Укажите существующую однозначную категорию выбранного типа.") }
+            let note = "Сверка остатка на \(Dates.string(date)): \(Money.plain(expected)) \(currency) → \(Money.plain(target)) \(currency).\n" + reason
+            var transaction = Transaction(id: id, date: date, merchant: "Сверка баланса", amount: delta,
+                                          accountID: account.id, categoryID: categories[0].id, kind: kind,
+                                          note: note, tags: ["Сверка баланса"],
+                                          externalID: "mcp:balance-reconciliation:" + request, importBatchID: id)
+            let balance = ledger.balance(account, through: date)
+            var duplicate = false
+            var imported = 0
+            if let existing = ledger.transactions.first(where: { $0.id == id || $0.externalID == transaction.externalID }) {
+                guard existing == transaction else { throw LedgerError.invalid("request_id уже использован с другими данными или операция сверки была изменена.") }
+                duplicate = true
+            } else {
+                // A rolled-back request must not silently recreate a cancelled transaction.
+                guard !ledger.importHistory.contains(where: { $0.id == id }) else {
+                    throw LedgerError.invalid("Эта сверка уже отменена. Для новой сверки нужен новый request_id.")
+                }
+                guard balance == expected else {
+                    throw LedgerError.invalid("Остаток на \(Dates.string(date)) изменился: сейчас \(Money.plain(balance)) \(currency). Повторите чтение и предпросмотр.")
+                }
+                if delta != 0 {
+                    imported = 1
+                    if save {
+                        transaction.importBatchID = nil
+                        ledger.transactions.append(transaction)
+                        try ledger.recordImport(addedIDs: [id], filename: "Сверка баланса", source: "MCP", totalRows: 1, batchID: id)
+                    }
+                }
+            }
+            return ["saved": save, "imported": imported, "duplicates": duplicate ? 1 : 0,
+                    "account": account.name, "currency": currency, "date": Dates.string(date),
+                    "expected_balance": Money.plain(expected), "target_balance": Money.plain(target),
+                    "adjustment": Money.plain(delta), "balance_before": Money.plain(balance),
+                    "balance_after": Money.plain(save ? ledger.balance(account, through: date) : (duplicate ? balance : target)),
+                    "entries": delta == 0 ? [] : [entry(transaction, ledger: ledger)]]
+        }
+        if dryRun {
+            var ledger = try load()
+            return try prepare(&ledger, save: false)
+        }
+        var result: [String: Any] = [:]
+        _ = try LedgerFile.mutate(at: fileURL) { ledger in result = try prepare(&ledger, save: true) }
+        return result
+    }
+
     private func table(_ command: String, arguments: [String: Any]) throws -> CSVTable {
     let table: CSVTable
     if command == "import_csv" {
@@ -302,9 +379,9 @@ public struct MoraAutomation {
         let value = try string(args, key, required: false)
         return value.isEmpty ? nil : try isoDate(args, key)
     }
-    private func stableID(_ args: [String: Any]) throws -> UUID {
+    private func stableID(_ args: [String: Any], namespace: String = "") throws -> UUID {
         let request = try string(args, "request_id", max: 128)
-        var bytes = Array(SHA256.hash(data: Data(("mora:" + request).utf8)).prefix(16))
+        var bytes = Array(SHA256.hash(data: Data(("mora:" + namespace + request).utf8)).prefix(16))
         bytes[6] = (bytes[6] & 0x0f) | 0x80; bytes[8] = (bytes[8] & 0x3f) | 0x80
         let hex = bytes.map { String(format: "%02x", $0) }.joined()
         let slices = [(0,8),(8,4),(12,4),(16,4),(20,12)].map { offset, length in String(hex.dropFirst(offset).prefix(length)) }

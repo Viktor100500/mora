@@ -58,7 +58,7 @@ def create_server(bridge_path: Path, data_dir: Path | None = None, port: int = 8
 
     def invoke(command: str, arguments: dict[str, Any]) -> dict[str, Any]:
         if read_only and command not in {"context", "preview_entries", "monthly_summary", "list_entries"}:
-            if command not in {"import_csv", "reassign_entries"} or not arguments.get("dry_run", True):
+            if command not in {"import_csv", "reassign_entries", "reconcile_balance"} or not arguments.get("dry_run", True):
                 raise ToolError("Этот сервер запущен в режиме только чтения.")
         payload = json.dumps({"command": command, "arguments": arguments}, ensure_ascii=False)
         if len(payload.encode("utf-8")) > 3_000_000:
@@ -81,9 +81,9 @@ def create_server(bridge_path: Path, data_dir: Path | None = None, port: int = 8
         return await anyio.to_thread.run_sync(invoke, command, arguments)
 
     @mcp.tool(annotations=READ)
-    async def mora_context() -> dict[str, Any]:
-        """Read today's local date, exact account names/currencies/conversion_fee_percent, categories, budgets, goals and recurring payments. Call before writes. Account availability is not user selection: ask for an unknown account even if only one matches the currency."""
-        return await call("context", {})
+    async def mora_context(as_of_date: Annotated[str, Field(pattern=r"^(?:\d{4}-\d{2}-\d{2})?$")] = "") -> dict[str, Any]:
+        """Read today's local date, exact account names/currencies/conversion_fee_percent, categories, budgets, goals and recurring payments. Optional as_of_date returns end-of-day balances for a historical reconciliation; balance_date identifies the date of balances and today stays today's date. Call before writes. Account availability is not user selection: ask for an unknown account even if only one matches the currency."""
+        return await call("context", {"as_of_date": as_of_date})
 
     @mcp.tool(annotations=READ)
     async def mora_preview_entries(
@@ -113,6 +113,18 @@ def create_server(bridge_path: Path, data_dir: Path | None = None, port: int = 8
     ) -> dict[str, Any]:
         """Correct existing expense/income entries to an account explicitly selected by the user. Supply their internal UUIDs and expected current account. Mora automatically converts original amounts using Visa; preserves IDs, categories and notes, and attaches untracked entries to import history. First dry_run=true, then false. Atomic; stale or missing entries fail. Does not transfer bank funds."""
         return await call("reassign_entries", {"request_id": request_id, "transaction_ids": transaction_ids, "expected_account": expected_account, "account": account, "dry_run": dry_run})
+
+    @mcp.tool(annotations=WRITE)
+    async def mora_reconcile_balance(
+        request_id: RequestID, account: Name,
+        currency: Annotated[str, Field(pattern=r"^[A-Z]{3}$")], date: ISODate,
+        expected_balance: Money, target_balance: Money,
+        type: Literal["expense", "income"], category: Name,
+        note: Annotated[str, Field(min_length=1, max_length=16_000)],
+        dry_run: bool = True,
+    ) -> dict[str, Any]:
+        """Only when explicitly asked to record a reconciliation: preview then record one dated transaction for target minus expected balance, in the account currency. Never changes opening balances. expected_balance is the ledger balance THROUGH date, including transfers, not today's balance for a historical snapshot. Ask the user to select the account, classify the difference as expense/income, choose its category and explain it in note; a balance supplied for analysis is not write permission. Unknown funding and internal transfers must not be labelled income. Bank fees are already included in the difference and are not charged again. First dry_run=true, then false with the SAME arguments and request_id. Atomic stale-balance rejection, import history and idempotent retries. Use normal entries for known itemized operations. Never performs bank payments."""
+        return await call("reconcile_balance", {"request_id": request_id, "account": account, "currency": currency, "date": date, "expected_balance": expected_balance, "target_balance": target_balance, "type": type, "category": category, "note": note, "dry_run": dry_run})
 
     @mcp.tool(annotations=WRITE)
     async def mora_create_account(

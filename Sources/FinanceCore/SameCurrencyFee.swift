@@ -63,6 +63,7 @@ public extension Ledger {
 
     /// Recalculate from the recorded purchase amount, never from a previously charged total.
     func applyingPurchaseFee(to transaction: Transaction) throws -> Transaction {
+        guard !transaction.isBalanceReconciliation else { return transaction }
         var result = transaction
         guard let account = account(result.accountID) else { return result }
         if result.sameCurrencyFee == nil && isLegacyForeignSplit(result) { return result }

@@ -1,5 +1,10 @@
 # Changelog
 
+## Mac 1.7.37 (116) — 2026-12-05
+
+- MCP can reconcile a user-confirmed balance with one dated expense or income transaction, without changing the opening balance. Historical context, stale-balance protection, preview, import history and safe retries are included. Final reconciliation amounts are not charged a purchase fee again.
+- Mora agent instructions require financial changes through MCP transactions; balances supplied for analysis do not authorize writes or edits through the UI.
+
 ## Mac 1.7.36 (115), iPhone 1.1.8 (92) — 2026-12-05
 
 - Completely empty Wallet events with only a card are skipped; existing empty inbox entries are dismissed. Events with purchase details remain available for review.
