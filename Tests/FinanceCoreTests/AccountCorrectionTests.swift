@@ -56,6 +56,22 @@ final class AccountCorrectionTests: XCTestCase {
         XCTAssertEqual(ledger.accounts[1].openingBalance, 1000)
     }
 
+    func testRenameKeepsEntriesAndRejectsTakenNames() throws {
+        XCTAssertThrowsError(try update(["account": "New bank", "expected_opening_balance": "780155.95", "new_name": "old BANK", "dry_run": false]))
+        let preview = try update(["account": "New bank", "expected_opening_balance": "780155.95", "new_name": "Renamed bank"])
+        XCTAssertEqual(preview["account"] as? String, "Renamed bank")
+        XCTAssertEqual(try read().accounts[0].name, "New bank")
+        let saved = try update(["account": "New bank", "expected_opening_balance": "780155.95", "new_name": "Renamed bank", "dry_run": false])
+        XCTAssertEqual(saved["account_before"] as? String, "New bank")
+        XCTAssertEqual(saved["balance"] as? String, "780055.95")
+        // A retry finds the account under its new name and changes nothing.
+        let retry = try update(["account": "New bank", "expected_opening_balance": "780155.95", "new_name": "Renamed bank", "dry_run": false])
+        XCTAssertEqual(retry["updated"] as? Bool, false)
+        let ledger = try read()
+        XCTAssertEqual(ledger.accounts[0].name, "Renamed bank")
+        XCTAssertEqual(ledger.transactions[0].accountID, ledger.accounts[0].id)
+    }
+
     func testInvalidRequestsChangeNothing() throws {
         let before = try Data(contentsOf: file)
         XCTAssertThrowsError(try update(["account": "Missing", "expected_opening_balance": "0", "opening_balance": "1", "dry_run": false]))

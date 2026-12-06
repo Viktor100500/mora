@@ -152,10 +152,11 @@ def create_server(bridge_path: Path, data_dir: Path | None = None, port: int = 8
         request_id: RequestID, account: Name, expected_opening_balance: Money,
         opening_balance: Annotated[str, Field(pattern=r"^(?:-?[0-9]+(?:\.[0-9]+)?)?$", max_length=80, description="Corrected starting balance in the account currency. Empty keeps it.")] = "",
         archived: bool | None = None,
+        new_name: Annotated[str, Field(max_length=256, description="New account name. Empty keeps it.")] = "",
         dry_run: bool = True,
     ) -> dict[str, Any]:
-        """Only when the user explicitly asks: correct the starting balance of an account that was set up wrongly (for example, entered as a later snapshot although the account opened at zero and its history is being recorded), and/or archive or unarchive it. Never use it to make a balance match: a confirmed difference is recorded with mora_reconcile_balance or real entries. Accepts archived accounts by exact name. expected_opening_balance comes from mora_context; stale values fail. Returns the balance before and after. To record entries on an archived account, unarchive it, write, then archive it again. First dry_run=true, then false with the same arguments. Undoable in Mora."""
-        return await call("update_account", {"request_id": request_id, "account": account, "expected_opening_balance": expected_opening_balance, "opening_balance": opening_balance, "archived": archived, "dry_run": dry_run})
+        """Only when the user explicitly asks: correct the starting balance of an account that was set up wrongly (for example, entered as a later snapshot although the account opened at zero and its history is being recorded), rename it, and/or archive or unarchive it. Renaming keeps every entry; a name used by another account fails. Never use it to make a balance match: a confirmed difference is recorded with mora_reconcile_balance or real entries. Accepts archived accounts by exact name. expected_opening_balance comes from mora_context; stale values fail. Returns the balance before and after. To record entries on an archived account, unarchive it, write, then archive it again. First dry_run=true, then false with the same arguments. Undoable in Mora."""
+        return await call("update_account", {"request_id": request_id, "account": account, "expected_opening_balance": expected_opening_balance, "opening_balance": opening_balance, "archived": archived, "new_name": new_name, "dry_run": dry_run})
 
     @mcp.tool(annotations=WRITE)
     async def mora_reconcile_balance(

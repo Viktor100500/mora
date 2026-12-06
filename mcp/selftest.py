@@ -106,6 +106,10 @@ async def exercise_stdio(directory: Path) -> None:
             archive = {"request_id": "stdio-archive", "account": "Test EUR", "expected_opening_balance": "0", "archived": True, "dry_run": False}
             assert (await successful(session, "mora_update_account", archive))["archived"]
             assert not (await successful(session, "mora_update_account", dict(archive, archived=False)))["archived"]
+            rename = {"request_id": "stdio-rename", "account": "Test EUR", "expected_opening_balance": "0", "new_name": "Test EUR card", "dry_run": False}
+            assert (await successful(session, "mora_update_account", rename))["account"] == "Test EUR card"
+            assert (await successful(session, "mora_update_account", rename))["account"] == "Test EUR card"
+            assert (await successful(session, "mora_update_account", dict(rename, request_id="stdio-rename-back", account="Test EUR card", new_name="Test EUR")))["account"] == "Test EUR"
             numeric = dict(entry, amount=42)
             assert (await session.call_tool("mora_add_entries", {"request_id": "not-string", "entries": [numeric]})).isError
     # A read-only server rejects writes even when a client calls them directly.

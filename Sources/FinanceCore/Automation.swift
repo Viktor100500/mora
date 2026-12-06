@@ -470,9 +470,12 @@ public struct MoraAutomation {
         let opening = try string(arguments, "opening_balance", required: false, max: 80).isEmpty ? nil : try decimal(arguments, "opening_balance")
         let archived = arguments["archived"] as? Bool
         guard arguments["archived"] == nil || arguments["archived"] is NSNull || archived != nil else { throw LedgerError.invalid("Поле archived должно быть true или false.") }
-        guard opening != nil || archived != nil else { throw LedgerError.invalid("Укажите новый начальный остаток или состояние архива.") }
+        let newName = try string(arguments, "new_name", required: false, max: 256)
+        guard opening != nil || archived != nil || !newName.isEmpty else { throw LedgerError.invalid("Укажите новый начальный остаток, новое название или состояние архива.") }
         func apply(_ ledger: inout Ledger) throws -> (Account, Account, Decimal, Decimal) {
-            let matches = ledger.accounts.filter { equal($0.name, name) }
+            var matches = ledger.accounts.filter { equal($0.name, name) }
+            // A retried rename finds the account under its new name.
+            if matches.isEmpty, !newName.isEmpty { matches = ledger.accounts.filter { equal($0.name, newName) } }
             guard matches.count == 1, let index = ledger.accounts.firstIndex(where: { $0.id == matches[0].id }) else {
                 throw LedgerError.invalid("Счет «\(name)» не найден или неоднозначен. Используйте точное название.")
             }
@@ -482,6 +485,13 @@ public struct MoraAutomation {
                     throw LedgerError.invalid("Укажите начальный остаток с точностью до минимальной единицы валюты \(original.currency).")
                 }
                 ledger.accounts[index].openingBalance = opening
+            }
+            if !newName.isEmpty, newName != original.name {
+                // Accounts are matched by name case-insensitively, so the new name must not collide with another account.
+                guard !ledger.accounts.contains(where: { $0.id != original.id && equal($0.name, newName) }) else {
+                    throw LedgerError.invalid("Счет «\(newName)» уже существует. Выберите другое название.")
+                }
+                ledger.accounts[index].name = newName
             }
             if let archived { try ledger.setAccountArchived(original.id, archived: archived) }
             let updated = ledger.accounts[index]
@@ -498,7 +508,7 @@ public struct MoraAutomation {
         var result = try apply(&ledger)
         if !dryRun { _ = try LedgerFile.mutate(at: fileURL) { current in result = try apply(&current) } }
         let (before, after, balanceBefore, balanceAfter) = result
-        return ["saved": !dryRun, "updated": before != after, "account": after.name, "currency": after.currency,
+        return ["saved": !dryRun, "updated": before != after, "account": after.name, "account_before": before.name, "currency": after.currency,
                 "opening_balance_before": Money.plain(before.openingBalance), "opening_balance": Money.plain(after.openingBalance),
                 "balance_before": Money.plain(balanceBefore), "balance": Money.plain(balanceAfter),
                 "archived_before": before.archived, "archived": after.archived]

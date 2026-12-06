@@ -1,5 +1,9 @@
 # Changelog
 
+## Mac 1.7.40 (119) — 2026-12-06
+
+- MCP can rename an account. All of its entries stay on it, a name already used by another account is rejected, and a retried rename changes nothing. The change previews first and can be undone in Mora.
+
 ## Mac 1.7.39 (118) — 2026-12-06
 
 - MCP can correct a wrongly entered starting balance when the user records an account's full history, and can archive or unarchive an account so entries can be recorded on it. The change previews first, checks the expected starting balance, reports the balance before and after, and can be undone in Mora. It is not used to make balances match.
