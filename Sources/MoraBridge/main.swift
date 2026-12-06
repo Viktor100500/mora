@@ -37,7 +37,7 @@ do {
     guard data.count <= 3_000_000, let input = try JSONSerialization.jsonObject(with: data) as? [String: Any],
           let command = input["command"] as? String else { throw LedgerError.invalid("Некорректный запрос.") }
     let arguments = input["arguments"] as? [String: Any] ?? [:]
-    let readOnly = ["context", "preview_entries", "list_entries", "monthly_summary"].contains(command) || (["import_csv", "reassign_entries", "reconcile_balance", "update_entries", "delete_entries"].contains(command) && (arguments["dry_run"] as? Bool ?? true))
+    let readOnly = ["context", "preview_entries", "list_entries", "monthly_summary"].contains(command) || (["import_csv", "reassign_entries", "reconcile_balance", "update_entries", "delete_entries", "update_account"].contains(command) && (arguments["dry_run"] as? Bool ?? true))
     let defaultDirectory = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Mora")
     if !readOnly, directory.standardizedFileURL == defaultDirectory.standardizedFileURL {
         for app in try runningMoraApps() {

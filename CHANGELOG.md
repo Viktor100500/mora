@@ -1,5 +1,9 @@
 # Changelog
 
+## Mac 1.7.39 (118) — 2026-12-06
+
+- MCP can correct a wrongly entered starting balance when the user records an account's full history, and can archive or unarchive an account so entries can be recorded on it. The change previews first, checks the expected starting balance, reports the balance before and after, and can be undone in Mora. It is not used to make balances match.
+
 ## Mac 1.7.38 (117) — 2026-12-06
 
 - MCP can correct existing expenses and income to the amount a bank actually charged, and change their date or merchant. Foreign purchases keep their original currency and amount with the statement rate, which already includes the bank fee and is not repriced by later fee changes. Same-currency purchase fees are split so the total matches to the cent.

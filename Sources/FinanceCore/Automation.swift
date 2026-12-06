@@ -171,6 +171,8 @@ public struct MoraAutomation {
             return try updateEntries(arguments)
         case "delete_entries":
             return try deleteEntries(arguments)
+        case "update_account":
+            return try updateAccount(arguments)
         case "create_account":
             let name = try string(arguments, "name", max: 256)
             let currency = try string(arguments, "currency").uppercased()
@@ -457,6 +459,49 @@ public struct MoraAutomation {
         var removed = try remove(&ledger)
         if !dryRun { _ = try LedgerFile.mutate(at: fileURL) { current in removed = try remove(&current) } }
         return ["saved": !dryRun, "deleted": removed.count, "entries": removed.map { entry($0, ledger: snapshot) }]
+    }
+
+    /// Fix an account set up with a wrong starting balance, or archive/unarchive it.
+    /// Never a reconciliation tool: a confirmed balance difference is a dated transaction.
+    private func updateAccount(_ arguments: [String: Any]) throws -> [String: Any] {
+        _ = try string(arguments, "request_id", max: 128)
+        let name = try string(arguments, "account", max: 256)
+        let expected = try decimal(arguments, "expected_opening_balance")
+        let opening = try string(arguments, "opening_balance", required: false, max: 80).isEmpty ? nil : try decimal(arguments, "opening_balance")
+        let archived = arguments["archived"] as? Bool
+        guard arguments["archived"] == nil || arguments["archived"] is NSNull || archived != nil else { throw LedgerError.invalid("Поле archived должно быть true или false.") }
+        guard opening != nil || archived != nil else { throw LedgerError.invalid("Укажите новый начальный остаток или состояние архива.") }
+        func apply(_ ledger: inout Ledger) throws -> (Account, Account, Decimal, Decimal) {
+            let matches = ledger.accounts.filter { equal($0.name, name) }
+            guard matches.count == 1, let index = ledger.accounts.firstIndex(where: { $0.id == matches[0].id }) else {
+                throw LedgerError.invalid("Счет «\(name)» не найден или неоднозначен. Используйте точное название.")
+            }
+            let original = ledger.accounts[index]
+            if let opening {
+                guard CurrencyPrecision.rounded(opening, currency: original.currency) == opening else {
+                    throw LedgerError.invalid("Укажите начальный остаток с точностью до минимальной единицы валюты \(original.currency).")
+                }
+                ledger.accounts[index].openingBalance = opening
+            }
+            if let archived { try ledger.setAccountArchived(original.id, archived: archived) }
+            let updated = ledger.accounts[index]
+            // A retry of an applied change finds the new opening balance instead of the expected one.
+            guard original.openingBalance == expected || (updated == original && opening == original.openingBalance) else {
+                throw LedgerError.invalid("Сейчас начальный остаток «\(original.name)» — \(Money.plain(original.openingBalance)) \(original.currency), а не \(Money.plain(expected)). Повторите чтение контекста.")
+            }
+            let now = Date()
+            var before = ledger; before.accounts[index] = original
+            return (original, updated, before.balance(original, through: now), ledger.balance(updated, through: now))
+        }
+        let dryRun = arguments["dry_run"] as? Bool ?? true
+        var ledger = try load()
+        var result = try apply(&ledger)
+        if !dryRun { _ = try LedgerFile.mutate(at: fileURL) { current in result = try apply(&current) } }
+        let (before, after, balanceBefore, balanceAfter) = result
+        return ["saved": !dryRun, "updated": before != after, "account": after.name, "currency": after.currency,
+                "opening_balance_before": Money.plain(before.openingBalance), "opening_balance": Money.plain(after.openingBalance),
+                "balance_before": Money.plain(balanceBefore), "balance": Money.plain(balanceAfter),
+                "archived_before": before.archived, "archived": after.archived]
     }
 
     private func table(_ command: String, arguments: [String: Any]) throws -> CSVTable {

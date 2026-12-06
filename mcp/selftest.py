@@ -31,7 +31,7 @@ async def exercise_stdio(directory: Path) -> None:
             initialized = await session.initialize()
             assert initialized.serverInfo.name == "Mora"
             listing = await session.list_tools()
-            assert len(listing.tools) == 14
+            assert len(listing.tools) == 15
             assert all(t.inputSchema.get("type") == "object" for t in listing.tools)
             resources = await session.list_resources()
             assert {str(r.uri) for r in resources.resources} == {"mora://context", "mora://csv-format"}
@@ -97,6 +97,15 @@ async def exercise_stdio(directory: Path) -> None:
             remaining = (await successful(session, "mora_list_entries", {}))["entries"]
             assert len(remaining) == 2 and any(e["merchant"] == "Кофе" and e["amount"] == "-130" for e in remaining)
             readonly_ids = [e["id"] for e in remaining if e["merchant"] == "Кофе"]
+            # A wrongly entered starting balance is corrected explicitly; archiving is reversible and retries are safe.
+            opening = {"request_id": "stdio-opening", "account": "Test EUR", "expected_opening_balance": "20", "opening_balance": "0"}
+            assert (await successful(session, "mora_update_account", opening))["balance"] == "0"
+            assert (await successful(session, "mora_update_account", dict(opening, dry_run=False)))["updated"]
+            assert not (await successful(session, "mora_update_account", dict(opening, dry_run=False)))["updated"]
+            assert (await session.call_tool("mora_update_account", dict(opening, expected_opening_balance="5", opening_balance="1", dry_run=False))).isError
+            archive = {"request_id": "stdio-archive", "account": "Test EUR", "expected_opening_balance": "0", "archived": True, "dry_run": False}
+            assert (await successful(session, "mora_update_account", archive))["archived"]
+            assert not (await successful(session, "mora_update_account", dict(archive, archived=False)))["archived"]
             numeric = dict(entry, amount=42)
             assert (await session.call_tool("mora_add_entries", {"request_id": "not-string", "entries": [numeric]})).isError
     # A read-only server rejects writes even when a client calls them directly.
@@ -110,6 +119,9 @@ async def exercise_stdio(directory: Path) -> None:
             assert (await session.call_tool("mora_update_entries", dict(readonly_fix, dry_run=False))).isError
             readonly_delete = {"request_id": "readonly-delete", "entries": [{"id": readonly_ids[0], "expected_amount": "-130"}], "dry_run": False}
             assert (await session.call_tool("mora_delete_entries", readonly_delete)).isError
+            readonly_account = {"request_id": "readonly-account", "account": "Test EUR", "expected_opening_balance": "0", "opening_balance": "1"}
+            assert not (await successful(session, "mora_update_account", readonly_account))["saved"]
+            assert (await session.call_tool("mora_update_account", dict(readonly_account, dry_run=False))).isError
             readonly_preview = dict(reconciliation, request_id="readonly-preview", expected_balance="821", target_balance="800")
             assert not (await successful(session, "mora_reconcile_balance", readonly_preview))["saved"]
             assert (await session.call_tool("mora_reconcile_balance", dict(readonly_preview, dry_run=False))).isError
@@ -151,7 +163,7 @@ async def exercise_http(directory: Path) -> None:
                 async with streamable_http_client(url, http_client=client) as streams:
                     async with ClientSession(streams[0], streams[1]) as session:
                         await session.initialize()
-                        assert len((await session.list_tools()).tools) == 14
+                        assert len((await session.list_tools()).tools) == 15
                         context = await successful(session, "mora_context", {})
                         assert len(context["accounts"]) == 2
                         account = await successful(session, "mora_create_account", {"name": "HTTP USD", "currency": "USD", "opening_balance": "10"})

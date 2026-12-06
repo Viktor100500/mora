@@ -73,7 +73,7 @@ def create_server(bridge_path: Path, data_dir: Path | None = None, port: int = 8
 
     def invoke(command: str, arguments: dict[str, Any]) -> dict[str, Any]:
         if read_only and command not in {"context", "preview_entries", "monthly_summary", "list_entries"}:
-            if command not in {"import_csv", "reassign_entries", "reconcile_balance", "update_entries", "delete_entries"} or not arguments.get("dry_run", True):
+            if command not in {"import_csv", "reassign_entries", "reconcile_balance", "update_entries", "delete_entries", "update_account"} or not arguments.get("dry_run", True):
                 raise ToolError("Этот сервер запущен в режиме только чтения.")
         payload = json.dumps({"command": command, "arguments": arguments}, ensure_ascii=False)
         if len(payload.encode("utf-8")) > 3_000_000:
@@ -146,6 +146,16 @@ def create_server(bridge_path: Path, data_dir: Path | None = None, port: int = 8
     ) -> dict[str, Any]:
         """Delete entries only when the user explicitly confirms that these exact operations did not happen on this account. Each entry names expected_amount from mora_list_entries; stale or missing entries fail and nothing is deleted. A payment made from another account is moved with mora_reassign_entries instead. First dry_run=true and show the user what will be removed, then false with the same arguments. Atomic and undoable in Mora; does not cancel bank payments."""
         return await call("delete_entries", {"request_id": request_id, "entries": [e.model_dump() for e in entries], "dry_run": dry_run})
+
+    @mcp.tool(annotations=WRITE)
+    async def mora_update_account(
+        request_id: RequestID, account: Name, expected_opening_balance: Money,
+        opening_balance: Annotated[str, Field(pattern=r"^(?:-?[0-9]+(?:\.[0-9]+)?)?$", max_length=80, description="Corrected starting balance in the account currency. Empty keeps it.")] = "",
+        archived: bool | None = None,
+        dry_run: bool = True,
+    ) -> dict[str, Any]:
+        """Only when the user explicitly asks: correct the starting balance of an account that was set up wrongly (for example, entered as a later snapshot although the account opened at zero and its history is being recorded), and/or archive or unarchive it. Never use it to make a balance match: a confirmed difference is recorded with mora_reconcile_balance or real entries. Accepts archived accounts by exact name. expected_opening_balance comes from mora_context; stale values fail. Returns the balance before and after. To record entries on an archived account, unarchive it, write, then archive it again. First dry_run=true, then false with the same arguments. Undoable in Mora."""
+        return await call("update_account", {"request_id": request_id, "account": account, "expected_opening_balance": expected_opening_balance, "opening_balance": opening_balance, "archived": archived, "dry_run": dry_run})
 
     @mcp.tool(annotations=WRITE)
     async def mora_reconcile_balance(
