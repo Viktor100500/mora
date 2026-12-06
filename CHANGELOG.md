@@ -1,5 +1,9 @@
 # Changelog
 
+## Mac 1.7.36 (115), iPhone 1.1.8 (92) — 2026-12-05
+
+- Completely empty Wallet events with only a card are skipped; existing empty inbox entries are dismissed. Events with purchase details remain available for review.
+
 ## Mac 1.7.35 (114) — 2026-12-03
 
 - Analytics income and expense bars now pan horizontally with the same trackpad and wheel handling as Overview. Months starts with twelve months ending in the selected month; Weeks and Days start with that calendar month.

@@ -546,7 +546,7 @@ try {
     const form=await (await post('api/context',{init_data:initData(nastya)})).json();
     assert(form.accounts.some(a=>a.name==='Shared test account'));
     assert.equal((await post('api/context',{init_data:initData(stranger)})).status,400);
-    assert.equal((await post('api/context',{init_data:initData(nastya).replace(/hash=[0-9a-f]/,'hash=0')})).status,400);
+    assert.equal((await post('api/context',{init_data:initData(nastya).replace(/hash=([0-9a-f])/,(_, digit)=>'hash='+(digit==='0'?'1':'0'))})).status,400);
     assert.equal((await post('api/context',{init_data:initData(nastya,Math.floor(Date.now()/1000)-2*86400)})).status,400,'old initData expires');
     const purchase={init_data:initData(nastya),event_id:uuid(),account_id:accountID.toLowerCase(),amount:5.5,currency:'USD',merchant:'Bakery',category_id:categoryID.toLowerCase(),note:''};
     const result=await (await post('api/purchase',purchase)).json();
@@ -1089,6 +1089,27 @@ try {
     await denied(()=>owner.query('select * from public.mora_capture_conflicts'));
     await denied(()=>rpc(owner,'mora_detect_capture_conflict',[null,null]));
     await resolveCross(g,wise.id);
+  });
+
+  const emptyBefore = await rpc(anon,'mora_capture_payment_from_source',[crossPhone.token,uuid(),'','','','2026-11-30T21:12:12Z','Empty Card','wallet_transaction']);
+  const merchantBefore = await rpc(anon,'mora_capture_payment_from_source',[crossPhone.token,uuid(),'','','Known merchant','2026-11-30T21:12:12Z','Empty Card','wallet_transaction']);
+  await admin.query(await fs.readFile(path.join(here,'../supabase/migrations/20261206024056_skip_empty_wallet_captures.sql'),'utf8'));
+  await check('only completely empty Wallet events are silently skipped',async()=>{
+    assert(!(await crossPending()).some(c=>c.id===emptyBefore.id));
+    assert((await crossPending()).some(c=>c.id===merchantBefore.id));
+    const count=(await admin.query('select count(*)::int n from public.mora_captures')).rows[0].n;
+    for (const source of ['legacy','wallet_transaction','wallet_notification']) {
+      const result=await rpc(anon,'mora_capture_payment_from_source',[crossPhone.token,uuid(),'','','','2026-11-30T21:12:12Z','Empty Card',source]);
+      assert.equal(result.state,'skipped');
+    }
+    const notification=await rpc(anon,'mora_capture_wallet_review',[crossPhone.token,uuid(),'','','','2026-11-30T21:12:12Z','Unknown card']);
+    assert.equal(notification.state,'skipped');
+    assert.equal((await admin.query('select count(*)::int n from public.mora_captures')).rows[0].n,count);
+    const withMerchant=await rpc(anon,'mora_capture_wallet_review',[crossPhone.token,uuid(),'','','Known merchant','2026-11-30T21:12:12Z','Unknown card']);
+    assert.equal(withMerchant.state,'pending');
+    const withAmount=await rpc(anon,'mora_capture_payment_from_source',[crossPhone.token,uuid(),'3','USD','','2026-11-30T21:12:12Z','Unknown card','wallet_transaction']);
+    assert.equal(withAmount.state,'pending');
+    await denied(()=>rpc(anon,'mora_capture_payment_from_source',['0'.repeat(64),uuid(),'','','','2026-11-30T21:12:12Z','Empty Card','wallet_transaction']));
   });
 
   assert(saved.includes('-123456789012.123456'));

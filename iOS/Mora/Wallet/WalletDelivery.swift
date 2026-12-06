@@ -154,7 +154,7 @@ actor WalletDelivery {
             let outcome = await send(run, with: sender)
             switch outcome {
             case .delivered(let state, let reason):
-                run.delivery = .delivered; run.serverState = state; run.serverReason = reason; run.lastError = nil
+                run.delivery = state == "skipped" ? .skipped : .delivered; run.serverState = state; run.serverReason = reason; run.lastError = nil
                 run.log("Отправлено, ответ сервера: \(state)" + (reason.map { " — \($0)" } ?? ""), at: now)
             case .retry(let message):
                 run.lastError = message
