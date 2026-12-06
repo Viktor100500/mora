@@ -5,7 +5,8 @@ on:
   pull_request:
 concurrency:
   group: checks-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  # Every push to main is checked: the MCP-only scope compares with the previous push, so a cancelled full run would go unchecked.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 permissions:
   contents: read
 jobs:
