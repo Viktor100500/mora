@@ -23,5 +23,12 @@ cp "$MORA_BUILD_ROOT/AppIcon.icns" "$MORA_BUILD_ROOT/Mora.app/Contents/Resources
 codesign --force --sign - "$MORA_BUILD_ROOT/Mora.app/Contents/MacOS/MoraBridge"
 codesign --force --sign - "$MORA_BUILD_ROOT/Mora.app"
 codesign --verify --deep --strict "$MORA_BUILD_ROOT/Mora.app"
+# Keep the standalone MCP bridge in step with the app after every full build.
+mkdir -p "$MORA_BUILD_ROOT/MCP"
+cp .build/release/MoraBridge "$MORA_BUILD_ROOT/MCP/MoraBridge.new"
+codesign --force --sign - "$MORA_BUILD_ROOT/MCP/MoraBridge.new"
+mv -f "$MORA_BUILD_ROOT/MCP/MoraBridge.new" "$MORA_BUILD_ROOT/MCP/MoraBridge"
+# The light MCP release compares against this revision to decide whether the app must be rebuilt too.
+git rev-parse HEAD > "$MORA_BUILD_ROOT/MCP/app-revision" 2>/dev/null || rm -f "$MORA_BUILD_ROOT/MCP/app-revision"
 ditto -c -k --sequesterRsrc --keepParent "$MORA_BUILD_ROOT/Mora.app" "$MORA_BUILD_ROOT/Mora.zip"
 print "Готово: $MORA_BUILD_ROOT/Mora.app"

@@ -73,6 +73,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, default=ROOT / "build/ChatGPTPlugin")
     parser.add_argument("--python", type=Path, default=ROOT / ".venv/bin/python")
-    parser.add_argument("--bridge", type=Path, default=ROOT / "build/Mora.app/Contents/MacOS/MoraBridge")
+    standalone = ROOT / "build/MCP/MoraBridge"
+    parser.add_argument("--bridge", type=Path, default=standalone if standalone.is_file() else ROOT / "build/Mora.app/Contents/MacOS/MoraBridge")
     arguments = parser.parse_args()
     build(arguments.output.absolute(), arguments.python, arguments.bridge)

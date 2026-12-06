@@ -1,5 +1,10 @@
 # Changelog
 
+## MCP 1.2.5 — 2026-12-06
+
+- MCP-only changes have their own release: `scripts/release-mcp.sh` tests the MoraBridge commands and both MCP transports, builds a standalone `build/MCP/MoraBridge` and refreshes the local plugin without rebuilding or quitting Mora. It refuses to run when anything else changed since the last full app build, including the ledger models. CI runs a shorter check set for MCP-only changes.
+- The MCP server, client configuration and plugin build use the standalone MoraBridge; a full app build keeps it in step.
+
 ## Mac 1.7.40 (119) — 2026-12-06
 
 - MCP can rename an account. All of its entries stay on it, a name already used by another account is rejected, and a retried rename changes nothing. The change previews first and can be undone in Mora.

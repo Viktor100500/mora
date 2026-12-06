@@ -274,7 +274,7 @@ def main() -> None:
     parser.add_argument("--token-file", type=Path)
     parser.add_argument("--read-only", action="store_true")
     args = parser.parse_args()
-    candidates = [ROOT / "build/Mora.app/Contents/MacOS/MoraBridge", ROOT.parent / "MacOS/MoraBridge", ROOT / ".build/debug/MoraBridge"]
+    candidates = [ROOT / "build/MCP/MoraBridge", ROOT / "build/Mora.app/Contents/MacOS/MoraBridge", ROOT.parent / "MacOS/MoraBridge", ROOT / ".build/debug/MoraBridge"]
     bridge = args.bridge or next((p for p in candidates if p.is_file()), candidates[0])
     if not bridge.is_file():
         parser.error("Сначала соберите Mora: zsh scripts/build-app.sh")
