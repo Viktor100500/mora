@@ -89,6 +89,8 @@ final class TrendCurveTests: XCTestCase {
         let input = try XCTUnwrap(inputViews(in: host).first)
         XCTAssertGreaterThan(input.bounds.width, 500)
         XCTAssertGreaterThan(input.bounds.height, 200)
+        // This offscreen host needs the tracking-area lifecycle pass explicitly.
+        input.updateTrackingAreas()
         XCTAssertFalse(input.trackingAreas.isEmpty)
         let hitPoint = input.convert(NSPoint(x: input.bounds.midX, y: input.bounds.midY), to: host)
         XCTAssertTrue(host.hitTest(hitPoint) === input, "The chart must deliver hover and wheel events to the plot input surface")

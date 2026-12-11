@@ -67,6 +67,28 @@ final class BankAlertLogTests: XCTestCase {
         XCTAssertEqual(next.merchant, "NJT BUS MY-TIX NEWARK")
     }
 
+    func testLearningAFormatSendsEarlierMessagesOfThatFormat() throws {
+        let first = try BankAlertLog.record(text: sms, source: "Raiffeisen", sending: true, at: start, directory: directory,
+                                            templates: [], walletRuns: [])
+        let second = try BankAlertLog.record(text: sms.replacingOccurrences(of: "8,40", with: "2,90"), source: "Raiffeisen",
+                                             sending: true, at: start.addingTimeInterval(600), directory: directory,
+                                             templates: [], walletRuns: [])
+        let other = try BankAlertLog.record(text: "Purchase 5.00 USD at Corner Shop, card *1234", source: "Chase", sending: true,
+                                            at: start.addingTimeInterval(700), directory: directory, templates: [], walletRuns: [])
+        XCTAssertEqual([second.state, other.state], [.review, .review])
+
+        var confirmed = first; confirmed.state = .waiting
+        try BankAlertLog.save(confirmed, in: directory)
+        XCTAssertNotNil(try BankAlertLog.learn(from: first.text, source: first.source, parsed: XCTUnwrap(first.parsed), in: templates))
+        BankAlertLog.applyTemplates(sending: true, directory: directory, templates: BankAlertLog.templates(in: templates), walletRuns: [])
+
+        let saved = Dictionary(uniqueKeysWithValues: BankAlertLog.alerts(in: directory).map { ($0.id, $0) })
+        XCTAssertEqual(saved[second.id]?.state, .waiting)
+        XCTAssertEqual(saved[second.id]?.amount, "2.9")
+        XCTAssertEqual(saved[second.id]?.card, "Raiffeisen ··5109")
+        XCTAssertEqual(saved[other.id]?.state, .review, "another bank's format still waits for its own check")
+    }
+
     func testSamePurchaseFromWalletIsNotSentTwice() throws {
         let parsed = try XCTUnwrap(BankAlertLog.record(text: sms, source: "Raiffeisen", sending: false, at: start, directory: directory,
                                                        templates: [], walletRuns: []).parsed)

@@ -111,29 +111,56 @@ enum BankAlertLog {
             alert = BankAlert(receivedAt: date, source: source, text: "", state: .ignored, ignoredReason: reason, channel: channel)
         case .parsed(let value):
             alert = BankAlert(receivedAt: date, source: source, text: BankMessage.normalized(text), state: .review, channel: channel)
-            alert.apply(value)
-            // Nothing is saved before both lookups, so one read serves them.
-            let existing = alerts(in: directory)
-            if let run = pairableRun(for: alert, in: walletRuns, pairedIn: directory, existing: existing) {
-                alert.state = .duplicate; alert.walletRunID = run.id
-                alert.lastError = "Эта покупка уже пришла из Wallet: сообщение не отправлено."
-            } else {
-                if value.automatic && !alert.income { alert.state = sending ? .waiting : .logged }
-                if var other = samePurchase(as: alert, in: directory, existing: existing) {
-                    if other.state == .review && other.attempts == 0 && alert.state == .waiting {
-                        // Save the winning purchase before suppressing the earlier review.
-                        try save(alert, in: directory)
-                        other.state = .duplicate; other.sameAs = alert.id; other.lastError = otherMessageNote
-                        try save(other, in: directory)
-                    } else {
-                        alert.state = .duplicate; alert.sameAs = other.id; alert.lastError = otherMessageNote
-                    }
-                }
-            }
+            try classify(&alert, as: value, sending: sending, directory: directory, walletRuns: walletRuns)
         }
         try save(alert, in: directory)
         prune(before: date.addingTimeInterval(-Double(keptDays) * 86_400), in: directory)
         return alert
+    }
+
+    /// Fills a message from its parsed fields and decides its state: a duplicate of a
+    /// Wallet purchase or of another message, sent automatically in a learned format,
+    /// or left for review. The caller saves `alert`; a suppressed earlier review is saved here.
+    private static func classify(_ alert: inout BankAlert, as value: BankMessage.Parsed, sending: Bool,
+                                 directory: URL, walletRuns: [WalletRun]) throws {
+        alert.apply(value)
+        // Nothing is saved before both lookups, so one read serves them.
+        let existing = alerts(in: directory)
+        if let run = pairableRun(for: alert, in: walletRuns, pairedIn: directory, existing: existing) {
+            alert.state = .duplicate; alert.walletRunID = run.id
+            alert.lastError = "Эта покупка уже пришла из Wallet: сообщение не отправлено."
+            return
+        }
+        if value.automatic && !alert.income { alert.state = sending ? .waiting : .logged }
+        if var other = samePurchase(as: alert, in: directory, existing: existing) {
+            if other.state == .review && other.attempts == 0 && alert.state == .waiting {
+                // Save the winning purchase before suppressing the earlier review.
+                try save(alert, in: directory)
+                other.state = .duplicate; other.sameAs = alert.id; other.lastError = otherMessageNote
+                try save(other, in: directory)
+            } else {
+                alert.state = .duplicate; alert.sameAs = other.id; alert.lastError = otherMessageNote
+            }
+        }
+    }
+
+    /// Reads waiting reviews again with the learned formats. Messages that arrived before
+    /// their format was confirmed are sent like later ones instead of each asking the user.
+    /// Ones the formats still do not read, refunds and Wallet notifications keep waiting.
+    static func applyTemplates(sending: Bool, directory: URL = directory, templates: [BankMessageTemplate] = templates(),
+                               walletRuns: [WalletRun] = WalletRunLog.runs()) {
+        let reviews = alerts(in: directory).reversed().filter {
+            $0.state == .review && $0.wallet != true && $0.attempts == 0 && !$0.text.isEmpty
+        }
+        for candidate in reviews {
+            // A message handled earlier in this loop may have suppressed this one.
+            guard var alert = alerts(in: directory).first(where: { $0.id == candidate.id }), alert.state == .review,
+                  case .parsed(let value) = BankMessage.parse(alert.text, sender: alert.source, templates: templates),
+                  value.automatic, value.direction == .expense else { continue }
+            try? classify(&alert, as: value, sending: sending, directory: directory, walletRuns: walletRuns)
+            guard alert.state != .review else { continue }
+            try? save(alert, in: directory)
+        }
     }
 
     /// A Wallet notification, passed field by field by its own action and never read as a
@@ -383,7 +410,9 @@ actor BankAlertDelivery {
             // A late Wallet Transaction action can attach itself while the request is in flight.
             if let current = BankAlertLog.alerts(in: directory).first(where: { $0.id == alert.id }) { alert = current }
             switch outcome {
-            case .delivered(let state, _): alert.state = state == "duplicate" ? .duplicate : .delivered; alert.serverState = state; alert.lastError = nil
+            case .delivered(let state, _):
+                alert.state = state == "duplicate" ? .duplicate : state == "skipped" ? .skipped : .delivered
+                alert.serverState = state; alert.lastError = nil
             case .retry(let message): alert.lastError = message
             case .keyRejected: alert.lastError = "Ключ телефона не принят: включите Apple Pay на iPhone заново."
             case .refused(let message): alert.state = .failed; alert.lastError = message
@@ -405,10 +434,14 @@ actor BankAlertDelivery {
         // A Wallet notification already has a fixed format; a learned one would book it without a card.
         if alert.wallet == true { learned = true }
         else if let parsed = alert.parsed { learned = (try? BankAlertLog.learn(from: alert.text, source: alert.source, parsed: parsed)) != nil }
-        guard alert.state != .duplicate else { try? BankAlertLog.save(alert, in: directory); return learned }
-        alert.state = alert.income ? .skipped : sending ? .waiting : .logged
-        if alert.income { alert.lastError = "Возвраты и зачисления пока добавляются вручную." }
-        try? BankAlertLog.save(alert, in: directory)
+        if alert.state == .duplicate { try? BankAlertLog.save(alert, in: directory) }
+        else {
+            alert.state = alert.income ? .skipped : sending ? .waiting : .logged
+            if alert.income { alert.lastError = "Возвраты и зачисления пока добавляются вручную." }
+            try? BankAlertLog.save(alert, in: directory)
+        }
+        // Other messages of this format that came before it was learned need no check now.
+        if learned && alert.wallet != true { BankAlertLog.applyTemplates(sending: sending, directory: directory) }
         if sending { await deliverWaiting() }
         return learned
     }
