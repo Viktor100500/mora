@@ -7,7 +7,19 @@ MORA_BUILD_ROOT="${MORA_BUILD_ROOT:-$MORA_PROJECT_DIR/build}"
 export CLANG_MODULE_CACHE_PATH="$MORA_PROJECT_DIR/.build/ModuleCache"
 export SWIFTPM_MODULECACHE_OVERRIDE="$MORA_PROJECT_DIR/.build/ModuleCache"
 
-swift build -c release --disable-sandbox --cache-path .build/cache --config-path .build/config --security-path .build/security -Xswiftc -module-cache-path -Xswiftc "$CLANG_MODULE_CACHE_PATH"
+# Link against the current macOS SDK by its path. When the SDK cannot be read (for
+# example in a sandboxed agent), the linker records the deployment target (14.0) as the
+# SDK version and macOS runs Mora in its old-design compatibility mode.
+MORA_SDK=$(xcrun --sdk macosx --show-sdk-path)
+swift build -c release --disable-sandbox --sdk "$MORA_SDK" --cache-path .build/cache --config-path .build/config --security-path .build/security -Xswiftc -module-cache-path -Xswiftc "$CLANG_MODULE_CACHE_PATH"
+for binary in .build/release/Mora .build/release/MoraBridge; do
+  LINKED_SDK=$(otool -l "$binary" | awk '/LC_BUILD_VERSION/ { found = 1 } found && $1 == "sdk" { print $2; exit }')
+  if (( ${LINKED_SDK%%.*} < 26 )); then
+    print -u2 "$binary is linked with macOS SDK ${LINKED_SDK:-unknown}: Mora would run in the old-design compatibility mode."
+    print -u2 "Build with access to Xcode's macOS SDK: $MORA_SDK"
+    exit 1
+  fi
+done
 mkdir -p "$MORA_BUILD_ROOT/Mora.app/Contents/MacOS" "$MORA_BUILD_ROOT/Mora.app/Contents/Resources/MCP" "$MORA_BUILD_ROOT/Mora.app/Contents/Resources/Prompts"
 cp .build/release/Mora "$MORA_BUILD_ROOT/Mora.app/Contents/MacOS/Mora"
 cp .build/release/MoraBridge "$MORA_BUILD_ROOT/Mora.app/Contents/MacOS/MoraBridge"
