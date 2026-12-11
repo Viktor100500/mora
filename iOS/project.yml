@@ -15,8 +15,8 @@ configFiles:
 settings:
   base:
     SWIFT_VERSION: "6.0"
-    MARKETING_VERSION: "1.1.9"
-    CURRENT_PROJECT_VERSION: "93"
+    MARKETING_VERSION: "1.1.10"
+    CURRENT_PROJECT_VERSION: "94"
     DEAD_CODE_STRIPPING: YES
 targets:
   MoraiOS:

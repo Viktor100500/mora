@@ -1131,6 +1131,153 @@ try {
     await denied(()=>rpc(anon,'mora_capture_payment_from_source',['0'.repeat(64),uuid(),'','','','2026-11-30T21:12:12Z','Empty Card','wallet_transaction']));
   });
 
+  const beforeProcessorMigration=await crossLedger();
+  await admin.query(await fs.readFile(path.join(here,'../supabase/migrations/20261211041500_wallet_processor_merchant_identity.sql'),'utf8'));
+  assert.deepEqual(await crossLedger(),beforeProcessorMigration,'processor migration leaves historical financial data unchanged');
+  await check('known star-delimited processors normalize before merchant matching and transit aliases',async()=>{
+    for (const prefix of ['SPO*','spo * ', ' SQ* ', 'TST*', 'PAYPAL*', 'SP*']) {
+      assert.equal(await rpc(admin,'mora_merchant_identity',[prefix+'Hybridcoffee-Theheigh']),'Hybridcoffee-Theheigh');
+      assert.equal(await rpc(admin,'mora_merchant_names_match',[
+        await rpc(admin,'mora_merchant_identity',[prefix+'Hybridcoffee-Theheigh']), 'Hybrid Coffee & Kitchen']),true);
+    }
+    // Unknown processors and ordinary merchant names must retain their identity.
+    // The existing matcher can still match a shared word such as 'Coffee'.
+    for (const name of ['Spokane Coffee','SPO Coffee','Unknown* Hybridcoffee']) {
+      assert.equal(await rpc(admin,'mora_merchant_identity',[name]),name);
+    }
+    for (const name of ['SPO* Different Bakery','Unknown* Hybridcoffee','Spo*']) {
+      assert.equal(await rpc(admin,'mora_merchant_names_match',[
+        await rpc(admin,'mora_merchant_identity',[name]), 'Hybrid Coffee & Kitchen']),false);
+    }
+    assert.equal(await rpc(admin,'mora_merchant_identity',['Spo*']),'');
+    assert.equal(await rpc(admin,'mora_merchant_identity',['SQ* MTA*NYCT PAYGO']),'mta nyct');
+    assert.equal(await rpc(admin,'mora_merchant_identity',['SPO* PATH TAPP PAYGO']),'path tapp');
+    await denied(()=>rpc(anon,'mora_merchant_identity',['SPO* Hybridcoffee']));
+    await denied(()=>rpc(owner,'mora_merchant_identity',['SPO* Hybridcoffee']));
+  });
+  const hybridAt='2026-12-10T20:46:35Z';
+  const hybridName='SPO* Hybridcoffee-Theheigh', hybridDisplay='Hybrid Coffee & Kitchen';
+  const hybridPhone=async(h)=>{
+    const phone=await rpc(owner,'mora_create_phone_token',[h,crossEur,'Processor regression']);
+    for(const card of ['Card descriptor','Issuer notification','SMS']) {
+      await rpc(owner,'mora_set_wallet_route',[h,null,phone.id,card,'USD',crossEur]);
+    }
+    return phone;
+  };
+  const hybridFixture=async()=>{
+    const fixtureUser=uuid();
+    await admin.query('insert into auth.users values ($1)',[fixtureUser]);
+    const fixtureOwner=await connect(fixtureUser);
+    const {household_id:h}=await rpc(fixtureOwner,'mora_create_household',['Processor regression',crossSnapshot]);
+    for(const client of [owner,member]) {
+      await rpc(client,'mora_join_household',[await rpc(fixtureOwner,'mora_create_invitation',[h])]);
+    }
+    return {h,phone:await hybridPhone(h)};
+  };
+  const hybridLedger=async(h)=>(await rpc(owner,'mora_get_household',[h])).snapshot;
+  const hybridConflictOf=async(h,id)=>(await rpc(owner,'mora_list_pending',[h]))
+    .find(c=>c.potential_duplicate?.candidates.some(o=>o.id===id))?.potential_duplicate;
+  const hybridSend=(phone,source,name,amount='6.23',currency='USD',at=hybridAt)=>
+    rpc(anon,'mora_capture_payment_from_source',[phone.token,uuid(),amount,currency,name,at,
+      source==='wallet_transaction'?'Card descriptor':source==='bank_sms'?'SMS':'Issuer notification',source]);
+  const hybridTx=(capture,name)=>({id:capture.id,date:hybridAt,merchant:name,amount:-5.82,accountID:crossEur,kind:'expense',note:'',tags:[],
+    conversion:{originalAmount:-6.23,originalCurrency:'USD',accountCurrency:'EUR',rate:0.9248973365,bankFeePercent:1,date:hybridAt,provider:'Visa'}});
+  await check('processor descriptors collapse pending captures in both arrival orders and preserve stale reviews',async()=>{
+    for(const reverse of [false,true]) {
+      const {h,phone}=await hybridFixture();
+      const first=await hybridSend(phone,reverse?'wallet_notification':'wallet_transaction',reverse?hybridDisplay:hybridName);
+      const second=await hybridSend(phone,reverse?'wallet_transaction':'wallet_notification',reverse?hybridName:hybridDisplay);
+      assert.equal(second.state,'duplicate');
+      const before=(await hybridLedger(h)).transactions.length;
+      await rpc(owner,'mora_review_capture',[h,first.id,hybridTx(first,reverse?hybridDisplay:hybridName)]);
+      await rpc(member,'mora_review_capture',[h,second.id,hybridTx(second,'Stale review')]);
+      assert.equal((await hybridLedger(h)).transactions.length,before+1);
+      assert((await rpc(owner,'mora_list_capture_duplicates',[h])).some(c=>c.id===second.id && c.transaction_id===first.id));
+    }
+  });
+  await check('processor descriptors match booked conversions in both orders including the SMS third source',async()=>{
+    for(const reverse of [false,true]) {
+      const {h,phone}=await hybridFixture();
+      const first=await hybridSend(phone,reverse?'wallet_notification':'wallet_transaction',reverse?hybridDisplay:hybridName);
+      await rpc(owner,'mora_review_capture',[h,first.id,hybridTx(first,reverse?hybridDisplay:hybridName)]);
+      const before=(await hybridLedger(h)).transactions.length;
+      assert.equal((await hybridSend(phone,'bank_sms','SPO*HYBRIDCOFFEE-THEHEIGHJERSEY CITY')).state,'duplicate');
+      const second=await hybridSend(phone,reverse?'wallet_transaction':'wallet_notification',reverse?hybridName:hybridDisplay);
+      assert.equal(second.state,'duplicate');
+      assert.equal((await hybridLedger(h)).transactions.length,before);
+      // Same channel, amount/currency/time mismatches and another phone stay independent.
+      assert.equal((await hybridSend(phone,reverse?'wallet_transaction':'wallet_notification',reverse?hybridName:hybridDisplay)).state,'pending');
+      assert.equal((await hybridSend(phone,'wallet_notification',hybridDisplay,'6.24')).state,'pending');
+      assert.equal((await hybridSend(phone,'wallet_notification',hybridDisplay,'6.23','EUR')).state,'pending');
+      assert.equal((await hybridSend(phone,'wallet_notification',hybridDisplay,'6.23','USD','2026-12-10T21:00:00Z')).state,'pending');
+      const other=await hybridPhone(h);
+      assert.equal((await hybridSend(other,'bank_notification',hybridDisplay)).state,'pending');
+    }
+  });
+  await check('normalized processors still require cross-account review',async()=>{
+    const {h,phone}=await hybridFixture();
+    await rpc(owner,'mora_set_wallet_route',[h,null,phone.id,'Issuer notification','USD',crossUsd]);
+    const first=await hybridSend(phone,'wallet_transaction',hybridName);
+    const second=await hybridSend(phone,'wallet_notification',hybridDisplay);
+    assert.equal(second.state,'pending');
+    assert(await hybridConflictOf(h,first.id));
+    assert(await hybridConflictOf(h,second.id));
+  });
+
+  await check('normalized processors do not choose between two booked purchases',async()=>{
+    const {h,phone}=await hybridFixture();
+    for(let i=0;i<2;i++) {
+      const capture=await hybridSend(phone,'wallet_transaction',hybridName);
+      assert.equal(capture.state,'pending');
+      await rpc(owner,'mora_review_capture',[h,capture.id,hybridTx(capture,hybridName)]);
+    }
+    assert.equal((await hybridSend(phone,'wallet_notification',hybridDisplay)).state,'pending');
+    assert.equal((await hybridLedger(h)).transactions.length,2);
+  });
+
+  await check('same-minute purchase details with unrelated names use shared review before any automatic booking',async()=>{
+    for(const reverse of [false,true]) for(const booked of [false,true]) for(const keepAll of [false,true]) {
+      const {h,phone}=await hybridFixture();
+      const first=await hybridSend(phone,reverse?'wallet_notification':'wallet_transaction','Harbor Restaurant');
+      if(booked) await rpc(owner,'mora_review_capture',[h,first.id,hybridTx(first,'Harbor Restaurant')]);
+      const before=await hybridLedger(h);
+      const second=await hybridSend(phone,reverse?'wallet_transaction':'wallet_notification','Card Terminal 042','6.23','USD','2026-12-10T20:46:59Z');
+      assert.equal(second.state,'pending');
+      const question=await hybridConflictOf(h,second.id);
+      assert(question); assert.equal(question.candidates.length,2);
+      assert.equal(await hybridConflictOf(h,first.id).then(g=>g.id),question.id);
+      assert.deepEqual(await hybridLedger(h),before,'detection must not book or remove a purchase');
+      await assert.rejects(()=>rpc(owner,'mora_review_capture',[h,second.id,hybridTx(second,'Card Terminal 042')]));
+      await assert.rejects(()=>rpc(member,'mora_dismiss_capture',[h,second.id]));
+      await denied(()=>rpc(anon,'mora_resolve_capture_conflict',[h,question.id,question.revision,second.id,false,'[]']));
+      const txs=keepAll
+        ? [...(booked?[]:[hybridTx(first,'Harbor Restaurant')]),hybridTx(second,'Card Terminal 042')]
+        : [hybridTx(second,'Card Terminal 042')];
+      await rpc(member,'mora_resolve_capture_conflict',[h,question.id,question.revision,keepAll?null:second.id,keepAll,JSON.stringify(txs)]);
+      const after=await hybridLedger(h);
+      assert.equal(after.transactions.length,keepAll?2:1);
+      assert(after.transactions.some(tx=>tx.id.toLowerCase()===second.id && tx.merchant==='Card Terminal 042'));
+      await rpc(owner,'mora_resolve_capture_conflict',[h,question.id,question.revision,first.id,false,'[]']);
+      assert.deepEqual(await hybridLedger(h),after,'a stale second decision cannot overwrite the committed choice');
+      await admin.query('update public.mora_captures set merchant=merchant where id=any($1::uuid[])',[[first.id,second.id]]);
+      assert.equal(await hybridConflictOf(h,first.id),undefined,'a resolved review cannot reopen');
+    }
+  });
+  await check('same-account name disagreement still requires every strong detail and different automation sources',async()=>{
+    for(const mismatch of ['amount','currency','minute','phone','source','account']) {
+      const {h,phone}=await hybridFixture();
+      const first=await hybridSend(phone,'wallet_transaction','Harbor Restaurant');
+      const other=mismatch==='phone'?await hybridPhone(h):phone;
+      if(mismatch==='account') await rpc(owner,'mora_set_wallet_route',[h,null,phone.id,'Issuer notification','USD',crossUsd]);
+      const second=await hybridSend(other,mismatch==='source'?'wallet_transaction':'wallet_notification','Card Terminal 042',
+        mismatch==='amount'?'6.24':'6.23',mismatch==='currency'?'EUR':'USD',mismatch==='minute'?'2026-12-10T20:47:00Z':hybridAt);
+      assert.notEqual(second.state,'duplicate',mismatch);
+      assert.equal(await hybridConflictOf(h,first.id),undefined,mismatch);
+      assert.equal(await hybridConflictOf(h,second.id),undefined,mismatch);
+      assert.equal((await hybridLedger(h)).transactions.length,second.state==='recorded'?1:0,mismatch);
+    }
+  });
+
   assert(saved.includes('-123456789012.123456'));
   await fs.mkdir(path.join(here,'fixtures'),{recursive:true});
   await fs.writeFile(path.join(here,'fixtures/backend-ledger.json'),saved+'\n');

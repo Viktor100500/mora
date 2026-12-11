@@ -21,11 +21,11 @@ struct WalletDuplicateReview: View {
                 Section {
                     Label(L("Возможный дубликат"), systemImage: "doc.on.doc")
                         .font(.headline).foregroundStyle(.orange)
-                    Text(L("Похожие покупки пришли с разных счетов. С какого счёта списать?"))
-                    Text(L("Выберите счёт: останется один расход. Остальные записи этой покупки не будут учитываться."))
+                    Text(L("Совпадают сумма, валюта и время покупки. Проверьте счёт и название продавца."))
+                    Text(L("Выберите запись: останется один расход. Остальные записи этой покупки не будут учитываться."))
                         .font(.caption).foregroundStyle(.secondary)
                 }
-                Section(L("С какого счёта списать?")) {
+                Section(L("Какую запись оставить?")) {
                     ForEach(current.candidates) { option in
                         Button {
                             selection = option.id; keepAll = false

@@ -1,5 +1,10 @@
 # Changelog
 
+## Mac 1.7.41 (120), iPhone 1.1.10 (94) — 2026-12-10
+
+- Wallet duplicate detection strips known payment-processor prefixes, including `SPO*`, before comparing merchant names. Descriptors such as `SPO* Hybridcoffee-Theheigh` now match `Hybrid Coffee & Kitchen`; account, phone, source, original amount, currency, time and ambiguity safeguards still apply. Historical entries are left unchanged.
+- Different merchant names now go to the existing shared transaction review when the same phone, routed account, original amount, currency and minute match across different automation sources. Users can keep one record or confirm separate purchases on Mac and iPhone.
+
 ## iPhone 1.1.9 (93), cloud — 2026-12-10
 
 - Wallet events without a positive amount (card-only taps, deferred authorizations, unpriced transit taps) no longer wait for review, even when they carry a merchant. They stay in the phone's journal; such entries already waiting in the shared inbox are dismissed.
