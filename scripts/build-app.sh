@@ -7,11 +7,12 @@ MORA_BUILD_ROOT="${MORA_BUILD_ROOT:-$MORA_PROJECT_DIR/build}"
 export CLANG_MODULE_CACHE_PATH="$MORA_PROJECT_DIR/.build/ModuleCache"
 export SWIFTPM_MODULECACHE_OVERRIDE="$MORA_PROJECT_DIR/.build/ModuleCache"
 
-# Link against the current macOS SDK by its path. When the SDK cannot be read (for
-# example in a sandboxed agent), the linker records the deployment target (14.0) as the
-# SDK version and macOS runs Mora in its old-design compatibility mode.
+# SwiftPM's default build system in Xcode 27 (swiftbuild) links through clang with
+# --sysroot, which does not read the SDK version: the linker records the deployment
+# target (14.0) as the SDK, and macOS runs Mora in its old-design compatibility mode
+# (no Liquid Glass, older controls and toolbar). The native build system links correctly.
 MORA_SDK=$(xcrun --sdk macosx --show-sdk-path)
-swift build -c release --disable-sandbox --sdk "$MORA_SDK" --cache-path .build/cache --config-path .build/config --security-path .build/security -Xswiftc -module-cache-path -Xswiftc "$CLANG_MODULE_CACHE_PATH"
+swift build -c release --build-system native --disable-sandbox --sdk "$MORA_SDK" --cache-path .build/cache --config-path .build/config --security-path .build/security -Xswiftc -module-cache-path -Xswiftc "$CLANG_MODULE_CACHE_PATH"
 for binary in .build/release/Mora .build/release/MoraBridge; do
   LINKED_SDK=$(otool -l "$binary" | awk '/LC_BUILD_VERSION/ { found = 1 } found && $1 == "sdk" { print $2; exit }')
   if (( ${LINKED_SDK%%.*} < 26 )); then
