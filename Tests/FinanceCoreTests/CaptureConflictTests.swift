@@ -2,7 +2,7 @@ import XCTest
 @testable import FinanceCore
 
 final class CaptureConflictTests: XCTestCase {
-    private func fixture(booked: Bool = true) throws -> (Ledger, CloudCapture) {
+    private func fixture(booked: Bool = true, sameAccount: Bool = false) throws -> (Ledger, CloudCapture) {
         var ledger = Ledger.empty
         ledger.accounts = [Account(name: "Wise", currency: "USD", openingBalance: 20),
                            Account(name: "Raiffeisen", currency: "EUR", openingBalance: 100, conversionFeePercent: 1)]
@@ -12,7 +12,7 @@ final class CaptureConflictTests: XCTestCase {
             ["id": first.uuidString, "merchant": "Wholefds Usq 101 4 Union", "amount": "$13.08", "currency": "USD",
              "account_id": ledger.accounts[0].id.uuidString, "date": at, "label": "iPhone 13 mini", "card": "Wise Card"],
             ["id": second.uuidString, "merchant": "Wholefds Usq 10162", "amount": "$13.08", "currency": "USD",
-             "account_id": ledger.accounts[1].id.uuidString, "date": "2026-11-30T21:12:27Z", "label": "iPhone 13 mini", "card": "Visa Debit"]
+             "account_id": ledger.accounts[sameAccount ? 0 : 1].id.uuidString, "date": "2026-11-30T21:12:27Z", "label": "iPhone 13 mini", "card": "Visa Debit"]
         ]
         if booked {
             var tx = Transaction(date: Dates.parse("2026-11-30")!, merchant: "Whole Foods", amount: Decimal(string: "-13.08")!, accountID: ledger.accounts[0].id)
@@ -88,6 +88,26 @@ final class CaptureConflictTests: XCTestCase {
         let data = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(request)) as? [String: Any])
         XCTAssertTrue(data["p_keep_capture_id"] is NSNull)
         XCTAssertEqual(data["p_keep_all"] as? Bool, true)
+    }
+
+    func testSameAccountQuestionNeverAutoBooksAndKeepsSeparateCandidateIdentities() async throws {
+        let (ledger, capture) = try fixture(booked: false, sameAccount: true)
+        XCTAssertFalse(WalletReviewDraft.canBookAutomatically(capture, in: ledger))
+        let question = try XCTUnwrap(capture.potential_duplicate)
+        let transactions = try await question.transactions(keeping: nil, in: ledger) { _, _, _, _ in
+            XCTFail("Same-currency candidates need no exchange quote")
+            throw LedgerError.invalid("Unexpected quote")
+        }
+        XCTAssertEqual(transactions.count, 2)
+        XCTAssertEqual(Set(transactions.map(\.id)), Set(question.candidates.map(\.id)))
+        XCTAssertTrue(transactions.allSatisfy { $0.accountID == ledger.accounts[0].id })
+        XCTAssertTrue(transactions.allSatisfy { $0.amount == Decimal(string: "-13.08")! })
+        let selected = question.candidates[1]
+        let one = try await question.transactions(keeping: selected.id, in: ledger) { _, _, _, _ in
+            XCTFail("Selecting one candidate must not request a rate")
+            throw LedgerError.invalid("Unexpected quote")
+        }
+        XCTAssertEqual(one.map(\.id), [selected.id])
     }
 
     func testUnavailableRateDoesNotChangeLedgerOrProduceAResolution() async throws {

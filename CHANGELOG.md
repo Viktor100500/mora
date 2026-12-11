@@ -1,8 +1,9 @@
 # Changelog
 
-## Mac 1.7.41 (120) — 2026-12-10
+## Mac 1.7.41 (120), iPhone 1.1.9 (93) — 2026-12-10
 
 - Wallet duplicate detection strips known payment-processor prefixes, including `SPO*`, before comparing merchant names. Descriptors such as `SPO* Hybridcoffee-Theheigh` now match `Hybrid Coffee & Kitchen`; account, phone, source, original amount, currency, time and ambiguity safeguards still apply. Historical entries are left unchanged.
+- Different merchant names now go to the existing shared transaction review when the same phone, routed account, original amount, currency and minute match across different automation sources. Users can keep one record or confirm separate purchases on Mac and iPhone.
 
 ## MCP 1.2.5 — 2026-12-06
 

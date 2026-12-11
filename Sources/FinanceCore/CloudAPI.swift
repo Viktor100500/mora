@@ -109,7 +109,7 @@ public struct CloudCapture: Codable, Identifiable, Equatable, Sendable {
     }
 }
 
-/// Server-owned cross-account decision, shared by Mac and iPhone. Revision prevents
+/// Server-owned possible-duplicate decision, shared by Mac and iPhone. Revision prevents
 /// an open form from accidentally resolving options which arrived after it opened.
 public struct CloudCaptureConflict: Codable, Equatable, Sendable, Identifiable {
     public let id: UUID

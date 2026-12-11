@@ -1216,6 +1216,49 @@ try {
     assert.equal((await hybridLedger(h)).transactions.length,2);
   });
 
+  await check('same-minute purchase details with unrelated names use shared review before any automatic booking',async()=>{
+    for(const reverse of [false,true]) for(const booked of [false,true]) for(const keepAll of [false,true]) {
+      const {h,phone}=await hybridFixture();
+      const first=await hybridSend(phone,reverse?'wallet_notification':'wallet_transaction','Harbor Restaurant');
+      if(booked) await rpc(owner,'mora_review_capture',[h,first.id,hybridTx(first,'Harbor Restaurant')]);
+      const before=await hybridLedger(h);
+      const second=await hybridSend(phone,reverse?'wallet_transaction':'wallet_notification','Card Terminal 042','6.23','USD','2026-12-10T20:46:59Z');
+      assert.equal(second.state,'pending');
+      const question=await hybridConflictOf(h,second.id);
+      assert(question); assert.equal(question.candidates.length,2);
+      assert.equal(await hybridConflictOf(h,first.id).then(g=>g.id),question.id);
+      assert.deepEqual(await hybridLedger(h),before,'detection must not book or remove a purchase');
+      await assert.rejects(()=>rpc(owner,'mora_review_capture',[h,second.id,hybridTx(second,'Card Terminal 042')]));
+      await assert.rejects(()=>rpc(member,'mora_dismiss_capture',[h,second.id]));
+      await denied(()=>rpc(anon,'mora_resolve_capture_conflict',[h,question.id,question.revision,second.id,false,'[]']));
+      const txs=keepAll
+        ? [...(booked?[]:[hybridTx(first,'Harbor Restaurant')]),hybridTx(second,'Card Terminal 042')]
+        : [hybridTx(second,'Card Terminal 042')];
+      await rpc(member,'mora_resolve_capture_conflict',[h,question.id,question.revision,keepAll?null:second.id,keepAll,JSON.stringify(txs)]);
+      const after=await hybridLedger(h);
+      assert.equal(after.transactions.length,keepAll?2:1);
+      assert(after.transactions.some(tx=>tx.id.toLowerCase()===second.id && tx.merchant==='Card Terminal 042'));
+      await rpc(owner,'mora_resolve_capture_conflict',[h,question.id,question.revision,first.id,false,'[]']);
+      assert.deepEqual(await hybridLedger(h),after,'a stale second decision cannot overwrite the committed choice');
+      await admin.query('update public.mora_captures set merchant=merchant where id=any($1::uuid[])',[[first.id,second.id]]);
+      assert.equal(await hybridConflictOf(h,first.id),undefined,'a resolved review cannot reopen');
+    }
+  });
+  await check('same-account name disagreement still requires every strong detail and different automation sources',async()=>{
+    for(const mismatch of ['amount','currency','minute','phone','source','account']) {
+      const {h,phone}=await hybridFixture();
+      const first=await hybridSend(phone,'wallet_transaction','Harbor Restaurant');
+      const other=mismatch==='phone'?await hybridPhone(h):phone;
+      if(mismatch==='account') await rpc(owner,'mora_set_wallet_route',[h,null,phone.id,'Issuer notification','USD',crossUsd]);
+      const second=await hybridSend(other,mismatch==='source'?'wallet_transaction':'wallet_notification','Card Terminal 042',
+        mismatch==='amount'?'6.24':'6.23',mismatch==='currency'?'EUR':'USD',mismatch==='minute'?'2026-12-10T20:47:00Z':hybridAt);
+      assert.notEqual(second.state,'duplicate',mismatch);
+      assert.equal(await hybridConflictOf(h,first.id),undefined,mismatch);
+      assert.equal(await hybridConflictOf(h,second.id),undefined,mismatch);
+      assert.equal((await hybridLedger(h)).transactions.length,second.state==='recorded'?1:0,mismatch);
+    }
+  });
+
   assert(saved.includes('-123456789012.123456'));
   await fs.mkdir(path.join(here,'fixtures'),{recursive:true});
   await fs.writeFile(path.join(here,'fixtures/backend-ledger.json'),saved+'\n');
