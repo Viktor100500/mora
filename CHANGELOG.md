@@ -1,5 +1,9 @@
 # Changelog
 
+## Mac 1.7.41 (120) — 2026-12-10
+
+- Wallet duplicate detection strips known payment-processor prefixes, including `SPO*`, before comparing merchant names. Descriptors such as `SPO* Hybridcoffee-Theheigh` now match `Hybrid Coffee & Kitchen`; account, phone, source, original amount, currency, time and ambiguity safeguards still apply. Historical entries are left unchanged.
+
 ## MCP 1.2.5 — 2026-12-06
 
 - MCP-only changes have their own release: `scripts/release-mcp.sh` tests the MoraBridge commands and both MCP transports, builds a standalone `build/MCP/MoraBridge` and refreshes the local plugin without rebuilding or quitting Mora. It refuses to run when anything else changed since the last full app build, including the ledger models. CI runs a shorter check set for MCP-only changes.
