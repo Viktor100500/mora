@@ -1112,6 +1112,25 @@ try {
     await denied(()=>rpc(anon,'mora_capture_payment_from_source',['0'.repeat(64),uuid(),'','','','2026-11-30T21:12:12Z','Empty Card','wallet_transaction']));
   });
 
+  const merchantOnlyBefore = await rpc(anon,'mora_capture_payment_from_source',[crossPhone.token,uuid(),'','','K1 Grocery','2026-11-30T21:12:12Z','Empty Card','wallet_transaction']);
+  const bankWithoutAmount = await rpc(anon,'mora_capture_payment_from_source',[crossPhone.token,uuid(),'','','Bank merchant','2026-11-30T21:12:12Z','Bank ··1234','bank_sms']);
+  await admin.query(await fs.readFile(path.join(here,'../supabase/migrations/20261210230000_skip_wallet_captures_without_amount.sql'),'utf8'));
+  await check('Wallet events without a positive amount stay out of review',async()=>{
+    assert(!(await crossPending()).some(c=>c.id===merchantOnlyBefore.id),'existing merchant-only Wallet entry is dismissed');
+    assert((await crossPending()).some(c=>c.id===bankWithoutAmount.id),'bank messages keep their review');
+    const count=(await admin.query('select count(*)::int n from public.mora_captures')).rows[0].n;
+    for (const [amount,source] of [['','wallet_transaction'],['0','wallet_transaction'],['$0.00','legacy'],['-5','wallet_notification']]) {
+      const result=await rpc(anon,'mora_capture_payment_from_source',[crossPhone.token,uuid(),amount,'','Namkyum Eom','2026-11-30T21:12:12Z','Empty Card',source]);
+      assert.equal(result.state,'skipped',`${source} ${amount}`);
+    }
+    const review=await rpc(anon,'mora_capture_wallet_review',[crossPhone.token,uuid(),'','','Known merchant','2026-11-30T21:12:12Z','Unknown card']);
+    assert.equal(review.state,'skipped');
+    assert.equal((await admin.query('select count(*)::int n from public.mora_captures')).rows[0].n,count);
+    const priced=await rpc(anon,'mora_capture_payment_from_source',[crossPhone.token,uuid(),'$4.20','','K1 Grocery','2026-11-30T21:12:12Z','Empty Card','wallet_transaction']);
+    assert.notEqual(priced.state,'skipped');
+    await denied(()=>rpc(anon,'mora_capture_payment_from_source',['0'.repeat(64),uuid(),'','','','2026-11-30T21:12:12Z','Empty Card','wallet_transaction']));
+  });
+
   assert(saved.includes('-123456789012.123456'));
   await fs.mkdir(path.join(here,'fixtures'),{recursive:true});
   await fs.writeFile(path.join(here,'fixtures/backend-ledger.json'),saved+'\n');

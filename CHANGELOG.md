@@ -1,5 +1,10 @@
 # Changelog
 
+## iPhone 1.1.9 (93), cloud — 2026-12-10
+
+- Wallet events without a positive amount (card-only taps, deferred authorizations, unpriced transit taps) no longer wait for review, even when they carry a merchant. They stay in the phone's journal; such entries already waiting in the shared inbox are dismissed.
+- After a bank message format is confirmed, the earlier messages of the same format that were still waiting for a check are read with it and sent automatically.
+
 ## MCP 1.2.5 — 2026-12-06
 
 - MCP-only changes have their own release: `scripts/release-mcp.sh` tests the MoraBridge commands and both MCP transports, builds a standalone `build/MCP/MoraBridge` and refreshes the local plugin without rebuilding or quitting Mora. It refuses to run when anything else changed since the last full app build, including the ledger models. CI runs a shorter check set for MCP-only changes.
