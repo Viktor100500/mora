@@ -32,6 +32,8 @@ struct TransactionEditor: View {
     @State private var manualRate = ""
     @State private var manualRateKey = ""
     @State private var saving = false
+    @State private var confirmSkip = false
+    @State private var skipError: String?
     @State private var attemptedSave = false
     @State private var confirmDelete = false
     @State private var newTransactionID = UUID()
@@ -145,6 +147,7 @@ struct TransactionEditor: View {
                         ForEach(ledger.accounts.filter { !$0.archived || $0.id == transaction?.accountID }) { Text($0.name + " · " + $0.currency).tag(UUID?.some($0.id)) }
                     }
                     validation(.account)
+                    skipDuplicate
                     if kind == .transfer {
                         if standaloneTransfer {
                             LabeledContent(L("Удаленный счет"), value: transaction?.removedTransferAccountName ?? "")
@@ -490,6 +493,29 @@ struct TransactionEditor: View {
             result.note = quote.annotating(result.note)
         }
         return result
+    }
+
+    @ViewBuilder private var skipDuplicate: some View {
+        if let capture = walletCapture, capture.canDismissAndLink, kind == .expense {
+            Button(L("Пропустить покупку и запомнить счёт…")) { confirmSkip = true }
+                .disabled(saving || cloud.busy || account == nil || purchaseCurrency != capture.currency)
+                .confirmationDialog(L("Пропустить покупку и запомнить счёт?"), isPresented: $confirmSkip,
+                                    titleVisibility: .visible, presenting: account) { selected in
+                    Button(L("Пропустить и запомнить")) {
+                        saving = true
+                        Task {
+                            if await cloud.dismissAndLink(capture, account: selected.id) { dismiss() }
+                            else { skipError = cloud.error ?? L("Не удалось сохранить операцию") }
+                            saving = false
+                        }
+                    }
+                    Button(L("Отмена"), role: .cancel) {}
+                } message: { selected in
+                    Text(L("Эта покупка не попадёт в расходы. Остальные покупки этой картой в указанной валюте будут относиться к выбранному счёту.")
+                         + "\n\(capture.card ?? capture.label) · \(capture.currency) → \(selected.name) · \(selected.currency)")
+                }
+            if let skipError { Text(skipError).font(.caption).foregroundStyle(.red) }
+        }
     }
 
     private func save() {

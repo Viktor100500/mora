@@ -235,6 +235,45 @@ final class BankAlertLogTests: XCTestCase {
         XCTAssertEqual(duplicate.sameAs, saved.first { $0.state == .review }?.id)
     }
 
+    func testDelayedSMSUsesCorroboratedTimeWithoutSuppressingOrChangingTheJournal() throws {
+        let paid = try Date("2026-11-04T21:07:17Z", strategy: .iso8601)
+        let received = paid.addingTimeInterval(15 * 3600)
+        let run = WalletRun(receivedAt: paid, amount: "$8.40", merchant: "NJT BUS MY-TIX", card: "Visa", delivery: .delivered)
+        let unrelated = WalletRun(receivedAt: received, amount: "$8.40", merchant: "New purchase", card: "Visa")
+        let template = try XCTUnwrap(BankMessageTemplate(learningFrom: sms, sender: "Raiffeisen",
+            parsed: XCTUnwrap(BankAlertLog.record(text: sms, source: "Raiffeisen", sending: false, at: paid,
+                directory: directory, templates: [], walletRuns: []).parsed)))
+        let alert = try BankAlertLog.record(text: sms, source: "Raiffeisen", channel: .sms, sending: true, at: received,
+            directory: directory, templates: [template], walletRuns: [run, unrelated])
+        XCTAssertEqual(alert.state, .waiting)
+        XCTAssertEqual(alert.walletPaymentAt, paid)
+        XCTAssertEqual(alert.receivedAt, received)
+        let saved = try XCTUnwrap(BankAlertLog.alerts(in: directory).first { $0.id == alert.id })
+        let sender = WalletSender(projectURL: URL(string: "https://example.supabase.co")!, publicKey: "sb_publishable_test",
+                                  token: String(repeating: "a", count: 64), tokenID: UUID(), householdID: UUID(), label: "Test")
+        let data = try XCTUnwrap(BankAlertDelivery.request(for: saved, with: sender).httpBody)
+        let body = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: String])
+        XCTAssertEqual(body["p_occurred_at"], paid.ISO8601Format())
+        XCTAssertEqual(body["p_source"], "bank_sms")
+        XCTAssertEqual(body["p_event_id"], alert.id.uuidString.lowercased())
+        XCTAssertNil(BankAlertLog.delayedPayment(for: alert, runs: [run, run]))
+        for field in ["amount", "currency", "merchant", "time", "issuer", "channel", "date", "age", "delivery"] {
+            var edited = alert, candidate = run
+            switch field {
+            case "amount": candidate.amount = "$8.41"
+            case "currency": candidate.amount = "8.40 EUR"
+            case "merchant": candidate.merchant = "NJT OTHER"
+            case "time": candidate.receivedAt = paid.addingTimeInterval(300)
+            case "issuer": edited.source = "Another Bank"
+            case "channel": edited.channel = .notification
+            case "date": edited.text += "\nDatum: 04.11.2026 22:07:20"
+            case "age": edited.receivedAt = paid.addingTimeInterval(90_000)
+            default: candidate.delivery = .failed
+            }
+            XCTAssertNil(BankAlertLog.delayedPayment(for: edited, runs: [candidate]), field)
+        }
+    }
+
     func testRequestSendsCurrencyAndCardName() throws {
         let sender = WalletSender(projectURL: URL(string: "https://example.supabase.co")!, publicKey: "sb_publishable_test",
                                   token: String(repeating: "a", count: 64), tokenID: UUID(), householdID: UUID(), label: "Test iPhone")

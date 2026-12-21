@@ -708,6 +708,20 @@ final class CloudSync: ObservableObject {
         // A failed delete shows the purchase again together with the error.
         dismissing.remove(capture.id); publishPending()
     }
+    func dismissAndLink(_ capture: CloudCapture, account: UUID) async -> Bool {
+        var saved = false
+        await operation {
+            guard let id = self.householdID,
+                  let request = CloudDismissAndLinkRequest(household: id, capture: capture, account: account)
+            else { throw CloudAPIError.unauthorized }
+            saved = try await self.rpc("mora_dismiss_and_link_card", request)
+            self.nextAttempt = .distantPast
+            try await self.loadWalletCards(id)
+            _ = try await self.loadPending(id)
+        }
+        return saved
+    }
+
     func review(_ capture: CloudCapture, transaction: Transaction) async -> Bool {
         var saved = false
         await operation {

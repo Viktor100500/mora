@@ -327,6 +327,8 @@ struct TransactionEditor: View {
     @State private var conversionKey = ""
     @State private var conversionError: String?
     @State private var saving = false
+    @State private var confirmSkip = false
+    @State private var skipError: String?
     @State private var attemptedSave = false
     @State private var newTransactionID = UUID()
     private enum RequiredField: Hashable { case merchant, amount, account, destination, destinationAmount }
@@ -447,6 +449,7 @@ struct TransactionEditor: View {
                             .labelsHidden().modifier(TransactionFieldValidation(invalid: showsError(.account)))
                     }.foregroundStyle(showsError(.account) ? Color.red : Color.primary)
                     validationMessage(.account)
+                    skipDuplicate
                     Picker(L("Тип"), selection: $kind) { ForEach(TransactionKind.allCases) { Text(L($0.title)).tag($0) } }.pickerStyle(.segmented).disabled(standaloneTransfer)
                     LabeledContent(L("Сумма")) {
                         if kind == .transfer {
@@ -638,6 +641,29 @@ struct TransactionEditor: View {
             value.note = conversion.annotating(value.note)
         }
         return value
+    }
+
+    @ViewBuilder private var skipDuplicate: some View {
+        if let capture = walletCapture, capture.canDismissAndLink, kind == .expense {
+            Button(L("Пропустить покупку и запомнить счёт…")) { confirmSkip = true }
+                .disabled(saving || cloud.busy || account == nil || purchaseCurrency != capture.currency)
+                .confirmationDialog(L("Пропустить покупку и запомнить счёт?"), isPresented: $confirmSkip,
+                                    titleVisibility: .visible, presenting: account) { selected in
+                    Button(L("Пропустить и запомнить")) {
+                        saving = true
+                        Task {
+                            if await cloud.dismissAndLink(capture, account: selected.id) { dismiss() }
+                            else { skipError = cloud.error ?? L("Не удалось сохранить операцию") }
+                            saving = false
+                        }
+                    }
+                    Button(L("Отмена"), role: .cancel) {}
+                } message: { selected in
+                    Text(L("Эта покупка не попадёт в расходы. Остальные покупки этой картой в указанной валюте будут относиться к выбранному счёту.")
+                         + "\n\(capture.card ?? capture.label) · \(capture.currency) → \(selected.name) · \(selected.currency)")
+                }
+            if let skipError { Text(skipError).font(.caption).foregroundStyle(.red) }
+        }
     }
 
     private func save() {

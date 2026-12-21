@@ -101,6 +101,14 @@ Use `--wallet-delay --delay-seconds 5` for the quiet delayed sender: it has the 
 
 Neither sender has an offline queue: after the delay it attempts one HTTP request. It does not save an unsent purchase locally or schedule a retry when connectivity returns. A network failure or lost server response does not tell you whether the server recorded the purchase; check Mora before manually recreating it. Reliable deferred delivery needs durable local storage, a separate retry trigger and reuse of the original event ID.
 
+### Wallet review memory
+
+Apply `wallet_review_memory` after `wallet_processor_merchant_identity`. New captures use the latest resolved two-item decision for the specific household, phone, account, currency, two card labels, sources and merchant names. Only a keep-one decision qualifies. Both labels must still point to the same active account and the new reports must have one matching original amount in the same minute. The migration leaves transactions and open questions alone.
+
+In **Review**, select the account, then **Skip Purchase and Remember Account** to dismiss a duplicate and save the link together. This also routes other waiting purchases of that card label and currency. Ordinary dismissal saves no link.
+
+For a Raiffeisen Serbia card SMS delayed by more than ten minutes and up to 24 hours, the iPhone compares its “Datum” field in Belgrade time with the local Wallet journal. A single delivered payment must match the amount and currency within ten minutes, the time within two minutes, and the merchant name (allowing a location suffix). Mora sends the matching Wallet time through the usual duplicate checks. The message text stays on the device.
+
 ### Wallet card routing
 
 Since `card_currency_routes` (1 December 2026) a purchase is routed only by its card label and purchase currency (`mora_wallet_routes`). Each automation names a card its own way and a bank can debit each currency from a different account, so every (label, currency) pair is linked separately with `mora_set_wallet_route`, or by the first review of a purchase in that pair. A card has no main account and no accounts in other currencies any more; the paragraphs below describe the earlier model and remain for history.

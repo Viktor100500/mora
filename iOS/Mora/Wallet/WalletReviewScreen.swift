@@ -53,7 +53,7 @@ import FinanceCore
         if capture.wallet_notification == true { return .walletNotification }
         if runs.contains(where: { cloud.review(for: $0)?.id == capture.id }) { return .walletTransaction }
         let alert = alerts.first {
-            $0.state == .delivered && abs($0.receivedAt.timeIntervalSince(capture.date)) < 1 && $0.merchant == capture.merchant
+            $0.state == .delivered && abs(($0.walletPaymentAt ?? $0.receivedAt).timeIntervalSince(capture.date)) < 1 && $0.merchant == capture.merchant
         }
         return alert.flatMap(CaptureAutomation.source(of:))
     }

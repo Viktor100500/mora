@@ -436,7 +436,7 @@ try {
     assert(!JSON.stringify(context).includes(agent.token));
     const rows=[{date:'2026-10-20',description:'Cafe latte',amount:4.5,account:'shared test account'},
       {date:'2026-10-20',description:'Cafe latte',amount:4.5,account:'Shared test account'},
-      {date:'2026-10-21',description:'Book',amount:12,account:'Shared test account',external_id:'statement-1'}];
+      {date:new Date().toISOString().slice(0,10),description:'Book',amount:12,account:'Shared test account',external_id:'statement-1'}];
     const result=await rpc(anon,'mora_agent_add_transactions',[agent.token,JSON.stringify(rows),'Statement',true]);
     assert.equal(result.added,3,'Identical rows in one request are separate purchases');
     assert.equal(result.transactions[0].category,'Cafe');
@@ -1276,6 +1276,87 @@ try {
       assert.equal(await hybridConflictOf(h,second.id),undefined,mismatch);
       assert.equal((await hybridLedger(h)).transactions.length,second.state==='recorded'?1:0,mismatch);
     }
+  });
+
+  const memoryPair=async(keepAll)=>{
+    const {h,phone}=await hybridFixture();
+    const first=await hybridSend(phone,'wallet_notification','City Rail');
+    const second=await hybridSend(phone,'bank_notification','XYZ BUS TICKET');
+    const g=await hybridConflictOf(h,first.id);
+    const txs=[hybridTx(second,'XYZ BUS TICKET')];
+    if(keepAll) txs.push(hybridTx(first,'City Rail'));
+    await rpc(owner,'mora_resolve_capture_conflict',[h,g.id,g.revision,keepAll?null:second.id,keepAll,JSON.stringify(txs)]);
+    return {h,phone};
+  };
+  const historicalPair=await memoryPair(false);
+  const historicalLedger=await hybridLedger(historicalPair.h);
+  await admin.query(await fs.readFile(path.join(here,'../supabase/migrations/20261221080000_wallet_review_memory.sql'),'utf8'));
+  assert.deepEqual(await hybridLedger(historicalPair.h),historicalLedger);
+  const future='2026-12-12T12:02:00Z';
+  await check('past and new keep-one decisions match both arrival orders, pending and converted expenses',async()=>{
+    for(const booked of [true,false]) for(const reverse of [true,false]) {
+      const {h,phone}=booked && reverse ? historicalPair : await memoryPair(false);
+      const wallet=()=>hybridSend(phone,'wallet_notification','City Rail','6.23','USD',future);
+      const push=()=>hybridSend(phone,'bank_notification','XYZ BUS TICKET','6.23','USD',future);
+      const first=await (reverse?push():wallet());
+      const tx={...hybridTx(first,reverse?'XYZ BUS TICKET':'City Rail'),date:future};
+      if(booked) await rpc(owner,'mora_review_capture',[h,first.id,tx]);
+      const second=await (reverse?wallet():push());
+      assert.equal(second.state,'duplicate');
+      if(!booked) await rpc(owner,'mora_review_capture',[h,first.id,tx]);
+      assert.equal((await hybridLedger(h)).transactions.length,2);
+      assert((await rpc(owner,'mora_list_capture_duplicates',[h])).some(c=>c.id===second.id && c.transaction_id===first.id));
+      assert.notEqual((await (reverse?wallet():push())).state,'duplicate','one duplicate per channel');
+    }
+  });
+  await check('memory never crosses phone, route, source, minute or ambiguity; keep-all stays separate',async()=>{
+    for(const mismatch of ['phone','account','source','minute','ambiguous','keepAll','amount','label','merchant','none']) {
+      const {h,phone}=await memoryPair(mismatch==='keepAll');
+      const device=mismatch==='phone'?await hybridPhone(h):phone;
+      if(mismatch==='account') await rpc(owner,'mora_set_wallet_route',[h,null,device.id,'Issuer notification','USD',crossUsd]);
+      const first=()=>hybridSend(device,'wallet_notification','City Rail','9.80','USD',future);
+      const a=await first();
+      if(mismatch==='ambiguous') await first();
+      const b=await rpc(anon,'mora_capture_payment_from_source',[device.token,uuid(),mismatch==='amount'?'9.81':'9.8','USD',
+        mismatch==='merchant'?'XYZ OTHER':'XYZ BUS TICKET',mismatch==='minute'?'2026-12-12T12:03:00Z':future,
+        mismatch==='label'?'SMS':'Issuer notification',mismatch==='source'?'bank_sms':'bank_notification']);
+      assert.equal(b.state==='duplicate',mismatch==='none',mismatch);
+      if(['phone','keepAll','ambiguous','merchant','source','label'].includes(mismatch)) assert(await hybridConflictOf(h,a.id),mismatch);
+    }
+  });
+  await check('dismiss and remember is atomic, stale-safe, member-only and scoped to the confirmed currency',async()=>{
+    const {h,phone}=await hybridFixture();
+    const send=(currency,merchant)=>rpc(anon,'mora_capture_payment_from_source',[phone.token,uuid(),'8.45',currency,merchant,future,'New SMS','bank_sms']);
+    const c=await send('USD','Market');
+    const card=(await rpc(owner,'mora_list_wallet_cards',[h])).find(w=>w.card==='New SMS');
+    const args=[h,c.id,card.id,'USD',crossUsd];
+    const act=(values,client=owner)=>rpc(client,'mora_dismiss_and_link_card',values);
+    await denied(()=>act(args,anon));
+    await denied(()=>act(args,outsider));
+    await denied(()=>rpc(owner,'mora_remembered_pair',[null,null]));
+    await assert.rejects(()=>act([crossH,...args.slice(1)]));
+    await assert.rejects(()=>act([h,c.id,card.id,'EUR',crossUsd]));
+    await assert.rejects(()=>act([...args.slice(0,4),uuid()]));
+    assert((await rpc(owner,'mora_list_pending',[h])).some(o=>o.id===c.id && !o.card_linked));
+    assert(await act(args,member));
+    assert(await act(args),'lost response');
+    await assert.rejects(()=>act([...args.slice(0,4),crossEur]));
+    assert.equal((await hybridLedger(h)).transactions.length,0);
+    assert.equal((await send('USD','Other Market')).state,'recorded');
+    assert.equal((await send('EUR','Other Market')).card_linked,false);
+    assert.equal((await hybridLedger(h)).transactions.length,1);
+  });
+
+  await check('a racing account choice cannot redirect the card or book the dismissed item',async()=>{
+    const {h,phone}=await hybridFixture();
+    const c=await rpc(anon,'mora_capture_payment_from_source',[phone.token,uuid(),'2.15','USD','Race',future,'Unlinked','bank_sms']);
+    const card=(await rpc(owner,'mora_list_wallet_cards',[h])).find(w=>w.card==='Unlinked');
+    const act=(client,account)=>rpc(client,'mora_dismiss_and_link_card',[h,c.id,card.id,'USD',account]);
+    const results=await Promise.allSettled([act(owner,crossEur),act(member,crossUsd)]);
+    assert.equal(results.filter(r=>r.status==='fulfilled').length,1);
+    const updated=(await rpc(owner,'mora_list_wallet_cards',[h])).find(w=>w.id===card.id);
+    assert.equal(updated.routes[0].account_id,(results[0].status==='fulfilled'?crossEur:crossUsd).toLowerCase());
+    assert.equal((await hybridLedger(h)).transactions.length,0);
   });
 
   assert(saved.includes('-123456789012.123456'));
