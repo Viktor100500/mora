@@ -22,6 +22,9 @@ struct BankAlert: Codable, Identifiable, Equatable, Sendable {
 
     var id = UUID()
     var receivedAt: Date
+    /// Keep arrival time for the journal. Only a corroborated SMS may use the
+    /// earlier Wallet time when sent to the server for normal duplicate checks.
+    var walletPaymentAt: Date?
     /// The SMS sender or the app that sent the notification.
     var source: String
     var text: String
@@ -124,6 +127,7 @@ enum BankAlertLog {
     private static func classify(_ alert: inout BankAlert, as value: BankMessage.Parsed, sending: Bool,
                                  directory: URL, walletRuns: [WalletRun]) throws {
         alert.apply(value)
+        alert.walletPaymentAt = delayedPayment(for: alert, runs: walletRuns)
         // Nothing is saved before both lookups, so one read serves them.
         let existing = alerts(in: directory)
         if let run = pairableRun(for: alert, in: walletRuns, pairedIn: directory, existing: existing) {
@@ -209,7 +213,7 @@ enum BankAlertLog {
             other.id != alert.id && !paired.contains(other.id) && other.wallet != true && !other.income
                 && ([.review, .waiting, .delivered].contains(other.state) || (other.state == .duplicate && other.walletRunID != nil))
                 && Money.parse(other.amount) == amount
-                && abs(other.receivedAt.timeIntervalSince(alert.receivedAt)) < pairWindow
+                && abs((other.walletPaymentAt ?? other.receivedAt).timeIntervalSince(alert.walletPaymentAt ?? alert.receivedAt)) < pairWindow
                 && BankMessage.normalized(other.source).lowercased() == source
                 && other.cardLast4 == alert.cardLast4 && other.currency == alert.currency
                 && MerchantName.normalized(other.merchant) == merchant
@@ -229,8 +233,49 @@ enum BankAlertLog {
     /// Wallet keeps the purchase; the message only completes what Wallet did not pass.
     static let pairWindow: TimeInterval = 10 * 60
 
+    /// The Serbian issuer reports a Belgrade wall clock in its card SMS.
+    /// A date alone is never enough. Require one delivered Wallet payment close
+    /// to that time, with the same price, currency and full merchant descriptor
+    /// (the SMS may append a locality). Do not suppress the SMS on the phone.
+    static func delayedPayment(for alert: BankAlert, runs: [WalletRun]) -> Date? {
+        guard alert.channel == .sms, !alert.income, alert.wallet != true,
+              alert.source.lowercased() == "raiffeisen", alert.cardLast4.count == 4,
+              let amount = Money.parse(alert.amount), amount > 0,
+              Locale.isoCurrencyCodeSet.contains(alert.currency),
+              let zone = TimeZone(identifier: "Europe/Belgrade") else { return nil }
+        let lines = BankMessage.normalized(alert.text).lowercased().components(separatedBy: "\n")
+        guard let header = lines.first, header.hasSuffix(alert.cardLast4),
+              header.hasPrefix("koriscenje kartice ") || header.hasPrefix("korišćenje kartice ") else { return nil }
+        let stamps = lines.filter { $0.hasPrefix("datum: ") }
+        guard stamps.count == 1 else { return nil }
+        let stamp = String(stamps[0].dropFirst(7))
+        guard stamp.range(of: #"^\d{2}\.\d{2}\.\d{4} \d{1,2}:\d{2}:\d{2}$"#, options: .regularExpression) != nil else { return nil }
+        let clock = DateFormatter()
+        clock.locale = Locale(identifier: "en_US_POSIX")
+        clock.timeZone = zone
+        clock.dateFormat = "dd.MM.yyyy H:mm:ss"
+        guard let paidAt = clock.date(from: stamp),
+              alert.receivedAt.timeIntervalSince(paidAt) > pairWindow,
+              alert.receivedAt.timeIntervalSince(paidAt) <= 86_400,
+              clock.string(from: paidAt.addingTimeInterval(-3600)) != clock.string(from: paidAt),
+              clock.string(from: paidAt.addingTimeInterval(3600)) != clock.string(from: paidAt) else { return nil }
+        let candidates = runs.filter { run in
+            guard abs(run.receivedAt.timeIntervalSince(paidAt)) <= pairWindow,
+                  run.delivery != .skipped, run.delivery != .duplicate,
+                  let value = BankMessage.amount(in: run.amount) else { return false }
+            return value.value == amount && value.currency == alert.currency
+        }
+        guard candidates.count == 1, let run = candidates.first, run.delivery == .delivered,
+              abs(run.receivedAt.timeIntervalSince(paidAt)) <= 120 else { return nil }
+        let seller = MerchantName.normalized(run.sentMerchant)
+        let sms = MerchantName.normalized(alert.merchant)
+        guard seller.count >= 5, seller.contains(where: \.isLetter),
+              sms == seller || sms.hasPrefix(seller + " ") else { return nil }
+        return run.receivedAt
+    }
+
     static func isSamePurchase(_ alert: BankAlert, _ run: WalletRun) -> Bool {
-        guard !alert.income, let amount = Money.parse(alert.amount), amount > 0,
+        guard alert.walletPaymentAt == nil, !alert.income, let amount = Money.parse(alert.amount), amount > 0,
               let paid = Money.parse(run.amount).map(abs) else { return false }
         let walletCurrency = BankMessage.walletNotification(subtitle: "", body: run.amount)?.currency
         if let walletCurrency, !alert.currency.isEmpty, alert.currency != walletCurrency { return false }
@@ -426,6 +471,9 @@ actor BankAlertDelivery {
     /// The user checked the fields: Mora remembers the wording and sends the purchase.
     func confirm(_ edited: BankAlert, sending: Bool) async -> Bool {
         var alert = edited
+        if alert.channel == .sms && alert.attempts == 0 {
+            alert.walletPaymentAt = BankAlertLog.delayedPayment(for: alert, runs: WalletRunLog.runs())
+        }
         if alert.wallet == true {
             guard let current = BankAlertLog.alerts(in: directory).first(where: { $0.id == alert.id }), current.needsUser,
                   !current.awaitsWalletReviewUpload else { return false }
@@ -451,7 +499,7 @@ actor BankAlertDelivery {
     /// they complete the Wallet purchase instead of becoming a second one.
     func completeWallet(_ id: UUID, now: Date = .now) async {
         guard !completing.contains(id), var alert = BankAlertLog.alerts(in: directory).first(where: { $0.id == id }),
-              alert.state != .duplicate, alert.state != .ignored, !alert.income, !alert.amount.isEmpty,
+              alert.state != .duplicate, alert.state != .ignored, alert.walletPaymentAt == nil, !alert.income, !alert.amount.isEmpty,
               alert.wallet != true || (alert.state == .review && alert.attempts == 0) else { return }
         if alert.awaitsWalletReviewUpload { alert.reparseWalletNotification() }
         completing.insert(id)
@@ -481,7 +529,7 @@ actor BankAlertDelivery {
         var body: [String: String] = [
             "p_token": sender.token, "p_event_id": alert.id.uuidString.lowercased(),
             "p_amount": alert.amount, "p_currency": alert.currency, "p_merchant": alert.merchant,
-            "p_occurred_at": alert.receivedAt.ISO8601Format(),
+            "p_occurred_at": (alert.walletPaymentAt ?? alert.receivedAt).ISO8601Format(),
             "p_card": alert.wallet == true && alert.source == "Wallet" ? "" : alert.card,
         ]
         if !alert.awaitsWalletReviewUpload {

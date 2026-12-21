@@ -102,6 +102,10 @@ public struct CloudCapture: Codable, Identifiable, Equatable, Sendable {
     /// A purchase from a card that has no account yet waits for the user's choice.
     public var awaitsCardLink: Bool { (card_id != nil && card_linked != true) || (card_required == true && card_id == nil) }
 
+    public var canDismissAndLink: Bool {
+        potential_duplicate == nil && card_id != nil && card_linked == false && Locale.isoCurrencyCodeSet.contains(currency)
+    }
+
     /// A purchase known only on the iPhone, prefilled the same way as a server one.
     public init(id: UUID, merchant: String, amount: String, currency: String = "", account_id: UUID, date: Date, label: String = "", card: String? = nil) {
         self.id = id; self.merchant = merchant; self.amount = amount; self.currency = currency
@@ -185,6 +189,24 @@ public struct CloudWalletRoute: Codable, Equatable, Sendable {
     public let currency: String
     public let account_id: UUID
 }
+/// A stale form cannot accidentally link another card or currency.
+public struct CloudDismissAndLinkRequest: Encodable, Sendable {
+    public let p_household_id: UUID
+    public let p_capture_id: UUID
+    public let p_card_id: UUID
+    public let p_currency: String
+    public let p_account_id: UUID
+
+    public init?(household: UUID, capture: CloudCapture, account: UUID) {
+        guard capture.canDismissAndLink, let card = capture.card_id else { return nil }
+        p_household_id = household
+        p_capture_id = capture.id
+        p_card_id = card
+        p_currency = capture.currency
+        p_account_id = account
+    }
+}
+
 /// Arguments of `mora_set_wallet_route`: a known card, or the phone key and label of a
 /// card the server has not seen yet. A nil account unlinks the pair.
 public struct CloudWalletRouteRequest: Encodable, Sendable {

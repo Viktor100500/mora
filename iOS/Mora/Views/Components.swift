@@ -608,6 +608,8 @@ final class ScrollRefreshCoordinator: NSObject {
     var action: @MainActor () async -> Void
     private(set) weak var scrollView: UIScrollView?
     let control = UIRefreshControl()
+    private var restingTop: CGFloat?
+    private var offsetObservation: NSKeyValueObservation?
     private var task: Task<Void, Never>?
 
     init(action: @escaping @MainActor () async -> Void) {
@@ -625,6 +627,16 @@ final class ScrollRefreshCoordinator: NSObject {
             if let scroll {
                 scrollView = scroll
                 scroll.refreshControl = control
+                // Pulling below a search field can expand the navigation title.
+                // Remember the settled position before UIKit changes its inset.
+                offsetObservation = scroll.observe(\.contentOffset, options: [.initial, .new]) { [weak self] view, _ in
+                    MainActor.assumeIsolated {
+                        guard let self, !self.control.isRefreshing, self.task == nil,
+                              view.adjustedContentInset.top > 0, !view.isDragging, !view.isDecelerating,
+                              abs(view.contentOffset.y + view.adjustedContentInset.top) < 0.5 else { return }
+                        self.restingTop = view.adjustedContentInset.top
+                    }
+                }
                 return
             }
             parent = current.superview
@@ -655,12 +667,22 @@ final class ScrollRefreshCoordinator: NSObject {
         // into the list while loading, keep that position and their search focus.
         guard !scrollView.isDragging, !scrollView.isDecelerating,
               scrollView.contentOffset.y < -scrollView.adjustedContentInset.top else { return }
+        let expanded = scrollView.adjustedContentInset.top
+        let top = min(restingTop ?? expanded, expanded)
         UIView.animate(withDuration: 0.28, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction]) {
-            scrollView.setContentOffset(CGPoint(x: scrollView.contentOffset.x, y: -scrollView.adjustedContentInset.top), animated: false)
+            scrollView.setContentOffset(CGPoint(x: scrollView.contentOffset.x, y: -top), animated: false)
             scrollView.superview?.layoutIfNeeded()
+        } completion: { [weak scrollView] _ in
+            // UIKit can shift the offset again as it collapses the title.
+            // Correct only that exact inset delta, never a user's scroll.
+            guard let scrollView, top < expanded, !scrollView.isDragging, !scrollView.isDecelerating,
+                  abs(scrollView.adjustedContentInset.top - top) < 0.5,
+                  abs(scrollView.contentOffset.y + top - (expanded - top)) < 0.5 else { return }
+            scrollView.contentOffset.y = -top
         }
     }
     func detach() {
+        offsetObservation = nil; restingTop = nil
         task?.cancel(); task = nil
         control.endRefreshing()
         if scrollView?.refreshControl === control { scrollView?.refreshControl = nil }

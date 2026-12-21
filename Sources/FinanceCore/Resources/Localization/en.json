@@ -1,4 +1,8 @@
 {
+  "Пропустить покупку и запомнить счёт…": "Skip Purchase and Remember Account…",
+  "Пропустить покупку и запомнить счёт?": "Skip this purchase and remember the account?",
+  "Пропустить и запомнить": "Skip and Remember",
+  "Эта покупка не попадёт в расходы. Остальные покупки этой картой в указанной валюте будут относиться к выбранному счёту.": "This purchase will be skipped. Other purchases on this card in this currency will use the selected account.",
   "Уточните данные покупки": "Review and complete this purchase",
   "Команда Apple Pay для iPhone": "Apple Pay shortcut for iPhone",
   "Команда сохранена": "Shortcut saved",

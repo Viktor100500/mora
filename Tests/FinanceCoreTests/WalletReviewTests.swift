@@ -204,6 +204,19 @@ final class WalletReviewTests: XCTestCase {
         XCTAssertNoThrow(try WalletReviewDraft.transaction(value, for: capture, in: ledger))
     }
 
+    func testSkipAndLinkRequiresAnUnlinkedCardAndExplicitCurrency() throws {
+        let household = UUID(), card = UUID(), account = UUID()
+        let item = try capture(account: UUID(), currency: "USD", card: (card, "SMS", false))
+        let request = try XCTUnwrap(CloudDismissAndLinkRequest(household: household, capture: item, account: account))
+        XCTAssertEqual(request.p_account_id, account)
+        XCTAssertEqual(request.p_capture_id, item.id)
+        XCTAssertEqual(request.p_card_id, card)
+        XCTAssertEqual(request.p_currency, "USD")
+        XCTAssertFalse(try capture(account: account, currency: "USD", card: (card, "SMS", true)).canDismissAndLink)
+        XCTAssertFalse(try capture(account: account, card: (card, "SMS", false)).canDismissAndLink)
+        XCTAssertFalse(try capture(account: account, currency: "USD").canDismissAndLink)
+    }
+
     func testNewCardPurchaseWaitsForAccountChoiceAndLinkedCardBooksAutomatically() async throws {
         var ledger = Ledger.empty
         ledger.accounts = [Account(name: "USD card", currency: "USD")]
