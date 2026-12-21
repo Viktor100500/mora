@@ -5,6 +5,7 @@
 - Wallet reuses earlier keep-one decisions for the same two merchant descriptions, card labels, phone, sources, account and currency. A new pair needs a unique match by amount and minute. Existing reviews and transactions stay intact.
 - The review form can skip a purchase and remember its card and currency for the selected account in one step. Ordinary deletion leaves the account settings alone.
 - A late Raiffeisen Serbia card SMS can use the time of a matching delivered Wallet payment. The phone journal retains the SMS arrival time.
+- On iPhone, pulling to refresh a list with search restores its previous title position. Added two missing translations for transaction previews.
 
 ## Mac 1.7.41 (120), iPhone 1.1.10 (94) — 2026-12-10
 
