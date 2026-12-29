@@ -61,11 +61,17 @@ public enum CloudMerge {
     /// Attaching a server-confirmed Wallet batch is provenance, not a competing edit
     /// to the purchase's category, note or amount. All other same-record conflicts remain errors.
     private static func walletImportProvenance(_ base: Transaction, _ left: Transaction, _ right: Transaction) -> Transaction? {
-        guard base.importBatchID == nil, base.externalID == "wallet:" + base.id.uuidString.lowercased() else { return nil }
+        guard base.importBatchID == nil, let externalID = base.externalID,
+              externalID.hasPrefix("wallet:"),
+              UUID(uuidString: String(externalID.dropFirst("wallet:".count))) != nil else { return nil }
         func attach(_ metadata: Transaction, to edited: Transaction) -> Transaction? {
             guard metadata.importBatchID != nil, edited.importBatchID == nil else { return nil }
-            var original = metadata; original.importBatchID = nil
-            guard original == base else { return nil }
+            var unbatched = metadata
+            unbatched.importBatchID = nil
+            // Both devices can make the same edit before one receives the Wallet batch.
+            // A reconciled purchase may retain a different transaction ID from the capture.
+            if unbatched == edited, edited.externalID == externalID { return metadata }
+            guard externalID == "wallet:" + base.id.uuidString.lowercased(), unbatched == base else { return nil }
             var result = edited; result.importBatchID = metadata.importBatchID
             return result
         }

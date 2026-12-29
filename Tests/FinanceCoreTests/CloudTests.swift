@@ -20,6 +20,23 @@ final class CloudTests: XCTestCase {
         XCTAssertEqual(Set(merged.transactions.map(\.merchant)), ["Local offline", "Member iPhone", "Owner iPhone"])
         XCTAssertEqual(merged.balance(merged.accounts[0]), -30)
     }
+    func testMatchingWalletEditsKeepImportLinkInEitherDirection() throws {
+        var base = ledger()
+        var payment = purchase(base, merchant: "Transit")
+        payment.externalID = "wallet:" + UUID().uuidString.lowercased()
+        base.transactions = [payment]
+        var local = base, remote = base
+        try remote.recordImport(addedIDs: [payment.id], filename: "Wallet", source: "Wallet", totalRows: 1)
+        let category = try XCTUnwrap(base.categories.first).id
+        local.transactions[0].categoryID = category
+        remote.transactions[0].categoryID = category
+        for (left, right) in [(local, remote), (remote, local)] {
+            let merged = try CloudMerge.merge(base: base, local: left, remote: right)
+            XCTAssertTrue(try CloudMerge.same(merged, remote))
+        }
+        local.transactions[0].amount = -11
+        XCTAssertThrowsError(try CloudMerge.merge(base: base, local: local, remote: remote))
+    }
     func testOfflineDeletionSurvivesRemoteNewPayment() throws {
         var base = ledger(); base.transactions.append(purchase(base, merchant: "Old"))
         var local = base, remote = base

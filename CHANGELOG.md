@@ -1,5 +1,9 @@
 # Changelog
 
+## Mac 1.7.43 (122), iPhone 1.1.12 (96) — 2026-12-29
+
+- Cloud sync keeps the Wallet import link when both devices made the same edit to a purchase. Conflicting edits still require review.
+
 ## Mac 1.7.42 (121), iPhone 1.1.11 (95), cloud — 2026-12-21
 
 - Wallet reuses earlier keep-one decisions for the same two merchant descriptions, card labels, phone, sources, account and currency. A new pair needs a unique match by amount and minute. Existing reviews and transactions stay intact.
