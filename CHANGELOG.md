@@ -1,5 +1,9 @@
 # Changelog
 
+## Mac 1.7.45 (124) — 2027-01-01
+
+- Older saved notifications now show Edit for matching merchant names. Choose by date, amount and account when several transactions match.
+
 ## Mac 1.7.44 (123) — 2027-01-01
 
 - Click a new saved transaction in recent notifications or full history to edit it. Undo remains a separate action.

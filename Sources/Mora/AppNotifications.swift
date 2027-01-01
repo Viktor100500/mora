@@ -52,6 +52,18 @@ struct AppNotification: Codable, Equatable, Identifiable, Sendable {
     /// Keep unresolved reviews available when this Mac starts without a connection.
     var walletCapture: CloudCapture? = nil
     var isInProgress: Bool { progress == true }
+
+    func editCandidates(in ledger: Ledger) -> [Transaction] {
+        if let transactionID {
+            return ledger.transactions.first { $0.id == transactionID }.map { [$0] } ?? []
+        }
+        // Earlier releases stored the localized title and merchant, but no transaction ID.
+        guard kind == .success, !isInProgress,
+              message == "Операция сохранена" || message == "Transaction saved",
+              let detail, !detail.isEmpty else { return [] }
+        let matches = ledger.transactions.filter { $0.merchant == detail }
+        return matches.sorted { abs($0.date.timeIntervalSince(date)) < abs($1.date.timeIntervalSince(date)) }
+    }
 }
 
 struct NotificationNavigation: Identifiable {

@@ -430,25 +430,45 @@ private struct NotificationRow: View {
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if let id = event.transactionID, store.ledger.transactions.contains(where: { $0.id == id }) {
-                Button {
-                    if let current = store.ledger.transactions.first(where: { $0.id == id }) {
-                        onEdit(current)
+            let candidates = event.editCandidates(in: store.ledger)
+            if candidates.count == 1, let transaction = candidates.first {
+                Button { edit(transaction.id) } label: { editLabel }
+                    .buttonStyle(.plain)
+                    .help(L("Редактировать операцию"))
+            } else if !candidates.isEmpty {
+                Menu {
+                    ForEach(candidates) { transaction in
+                        Button(candidateLabel(transaction)) { edit(transaction.id) }
                     }
-                } label: {
-                    HStack {
-                        summary
-                        Image(systemName: "pencil").foregroundStyle(.secondary)
-                    }.contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .help(L("Редактировать операцию"))
-                .accessibilityHint(L("Редактировать операцию"))
+                } label: { editLabel }
+                .menuStyle(.borderlessButton)
+                .fixedSize(horizontal: false, vertical: true)
             } else {
                 summary
             }
             NotificationActions(event: event, onNavigate: onNavigate).padding(.leading, 32)
         }.padding(16).background(color.opacity(0.055))
+    }
+
+    private func edit(_ id: UUID) {
+        if let current = store.ledger.transactions.first(where: { $0.id == id }) {
+            onEdit(current)
+        }
+    }
+
+    private func candidateLabel(_ transaction: Transaction) -> String {
+        let account = store.ledger.account(transaction.accountID)
+        let amount = DisplayMoney.string(transaction.amount, currency: account?.currency ?? store.ledger.preferences.baseCurrency)
+        return [Dates.string(transaction.date), amount, account?.name, transaction.note]
+            .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+
+    private var editLabel: some View {
+        HStack {
+            summary
+            Label(L("Редактировать"), systemImage: "pencil")
+                .font(.caption).foregroundStyle(Color.accentColor).fixedSize()
+        }.contentShape(Rectangle())
     }
 
     private var summary: some View {

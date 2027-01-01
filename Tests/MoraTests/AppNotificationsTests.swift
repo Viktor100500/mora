@@ -5,6 +5,26 @@ import FinanceCore
 
 @MainActor
 final class AppNotificationsTests: XCTestCase {
+    func testOlderSavedEventsOfferMatchingTransactionsButNeverReplaceAMissingID() {
+        let now = Date()
+        var ledger = Ledger.empty
+        let rent = Transaction(date: now, merchant: "Rent", amount: -100, accountID: UUID())
+        var event = AppNotification(date: now, message: "Transaction saved", detail: "Rent")
+        ledger.transactions = [rent]
+        XCTAssertEqual(event.editCandidates(in: ledger), [rent])
+        event.message = "Операция сохранена"
+        let previous = Transaction(date: now.addingTimeInterval(-86400), merchant: "Rent", amount: -90, accountID: rent.accountID)
+        ledger.transactions = [previous, rent]
+        XCTAssertEqual(event.editCandidates(in: ledger), [rent, previous])
+        event.transactionID = previous.id
+        XCTAssertEqual(event.editCandidates(in: ledger), [previous])
+        ledger.transactions = [rent]
+        XCTAssertTrue(event.editCandidates(in: ledger).isEmpty)
+        event.transactionID = nil
+        event.message = "Other event"
+        XCTAssertTrue(event.editCandidates(in: ledger).isEmpty)
+    }
+
     private func temporaryDirectory() throws -> URL {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("MoraNotifications-\(UUID())")
         try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
