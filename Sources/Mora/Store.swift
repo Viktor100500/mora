@@ -158,13 +158,13 @@ final class FinanceStore: ObservableObject {
     }
     func finishProgressNotice(_ id: UUID, message: String? = nil, detail: String? = nil,
                              kind: AppNotification.Kind = .success, actions: [AppNotificationAction] = [],
-                             dismissAfter: Duration = .seconds(7)) {
+                             transactionID: UUID? = nil, dismissAfter: Duration = .seconds(7)) {
         guard let message else {
             notifications.removeProgress(id)
             if activeNotice?.id == id { activeNotice = nil }
             return
         }
-        let event = notifications.finishProgress(id, message: message, detail: detail, kind: kind, actions: actions)
+        let event = notifications.finishProgress(id, message: message, detail: detail, kind: kind, actions: actions, transactionID: transactionID)
         guard activeNotice?.id == id else { return }
         activeNotice = event
         noticeDismissal?.cancel()
@@ -356,7 +356,8 @@ final class FinanceStore: ObservableObject {
                 else { try await persistTransaction(prepared, replacing: submission.original?.id, original: submission.original) }
                 submission.didSave?(prepared)
                 finishProgressNotice(progress, message: L("Операция сохранена"), detail: prepared.merchant,
-                                     actions: submission.review == nil ? undoNotificationActions : [])
+                                     actions: submission.review == nil ? undoNotificationActions : [],
+                                     transactionID: prepared.id)
             } catch {
                 failedTransactionSaves[id] = submission
                 finishProgressNotice(progress, message: L("Не удалось сохранить операцию"),

@@ -324,7 +324,10 @@ struct NotificationsPanel: View {
                 ScrollView {
                     LazyVStack(spacing: 0) {
                         ForEach(rows) { row in
-                            NotificationRow(entry: row, onNavigate: close)
+                            NotificationRow(entry: row, onNavigate: close) { transaction in
+                                close()
+                                notifications.editTransaction.send(transaction)
+                            }
                             Divider().padding(.leading, 48)
                         }
                     }
@@ -357,6 +360,8 @@ struct NotificationsPanel: View {
 struct NotificationHistoryView: View {
     @ObservedObject var notifications: AppNotifications
     @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var store: FinanceStore
+    @State private var editing: Transaction?
     @State private var snapshot: [AppNotification] = []
     @State private var rows: [NotificationListEntry] = []
     @State private var loading = false
@@ -371,7 +376,7 @@ struct NotificationHistoryView: View {
             ScrollView {
                 LazyVStack(spacing: 0) {
                     ForEach(rows) { row in
-                        NotificationRow(entry: row, onNavigate: { dismiss() })
+                        NotificationRow(entry: row, onNavigate: { dismiss() }) { editing = $0 }
                         Divider().padding(.leading, 48)
                     }
                     if loading { ProgressView().padding(20) }
@@ -386,6 +391,9 @@ struct NotificationHistoryView: View {
             Text(L("Все события сохраняются на этом Mac.")).font(.caption).foregroundStyle(.secondary).padding(14)
         }
         .frame(width: 680, height: 640)
+        .sheet(item: $editing) { transaction in
+            TransactionEditor(transaction: transaction, ledger: store.ledger)
+        }
         .task {
             snapshot = notifications.events
             await loadNextPage()
@@ -402,9 +410,11 @@ struct NotificationHistoryView: View {
 }
 
 private struct NotificationRow: View {
+    @EnvironmentObject private var store: FinanceStore
     let entry: NotificationListEntry
     private var event: AppNotification { entry.event }
     var onNavigate: () -> Void
+    var onEdit: (Transaction) -> Void
     private var icon: String {
         switch event.kind {
         case .success: return "checkmark.circle.fill"
@@ -419,6 +429,29 @@ private struct NotificationRow: View {
         return .moraGreen
     }
     var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let id = event.transactionID, store.ledger.transactions.contains(where: { $0.id == id }) {
+                Button {
+                    if let current = store.ledger.transactions.first(where: { $0.id == id }) {
+                        onEdit(current)
+                    }
+                } label: {
+                    HStack {
+                        summary
+                        Image(systemName: "pencil").foregroundStyle(.secondary)
+                    }.contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(L("Редактировать операцию"))
+                .accessibilityHint(L("Редактировать операцию"))
+            } else {
+                summary
+            }
+            NotificationActions(event: event, onNavigate: onNavigate).padding(.leading, 32)
+        }.padding(16).background(color.opacity(0.055))
+    }
+
+    private var summary: some View {
         HStack(alignment: .top, spacing: 12) {
             Group {
                 if event.isInProgress { ProgressView().controlSize(.small).tint(.moraGreen) }
@@ -430,9 +463,8 @@ private struct NotificationRow: View {
                 if event.isResolved { Text(L("Больше не требует проверки")).font(.caption.weight(.medium)).foregroundStyle(Color.moraGreen) }
                 Text(entry.dateLabel)
                     .font(.caption2).foregroundStyle(.secondary)
-                NotificationActions(event: event, onNavigate: onNavigate)
             }.frame(maxWidth: .infinity, alignment: .leading)
-        }.padding(16).background(color.opacity(0.055))
+        }.contentShape(Rectangle())
     }
 }
 

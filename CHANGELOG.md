@@ -1,5 +1,9 @@
 # Changelog
 
+## Mac 1.7.44 (123) — 2027-01-01
+
+- Click a new saved transaction in recent notifications or full history to edit it. Undo remains a separate action.
+
 ## Mac 1.7.43 (122), iPhone 1.1.12 (96) — 2026-12-29
 
 - Cloud sync keeps the Wallet import link when both devices made the same edit to a purchase. Conflicting edits still require review.

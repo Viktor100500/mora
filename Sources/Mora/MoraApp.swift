@@ -249,6 +249,9 @@ struct ContentView: View {
             guard !showingLaunchScreen else { return }
             Task { @MainActor in await store.reloadFromDisk() }
         }
+        .onReceive(store.notifications.editTransaction) { transaction in
+            sheet = .transaction(transaction)
+        }
         .onReceive(store.notifications.$navigation) { request in
             if let request {
                 // Resolve the destination layout before scrolling to a section on that page.

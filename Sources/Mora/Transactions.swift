@@ -629,7 +629,7 @@ struct TransactionEditor: View {
 
     private func makeDraft() -> Transaction? {
         guard let amount = AmountInput.parse(amount), amount > 0, let accountID else { return nil }
-        var value = transaction ?? Transaction(id: newTransactionID, date: date, merchant: merchant, amount: -amount, accountID: accountID)
+        var value = transaction ?? Transaction(id: walletCapture?.id ?? newTransactionID, date: date, merchant: merchant, amount: -amount, accountID: accountID)
         value.date = date; value.merchant = merchant.trimmingCharacters(in: .whitespaces); value.amount = kind == .income ? amount : -amount; value.kind = kind; value.accountID = accountID
         if standaloneTransfer { value.amount = (transaction?.amount ?? 0) > 0 ? amount : -amount }
         value.categoryID = kind == .transfer ? nil : categoryID

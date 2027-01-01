@@ -43,6 +43,7 @@ struct AppNotification: Codable, Equatable, Identifiable, Sendable {
     var kind: Kind = .success
     var actions: [AppNotificationAction] = []
     var isRead = false
+    var transactionID: UUID? = nil
     var sourceID: UUID? = nil
     var householdID: UUID? = nil
     var isResolved = false
@@ -84,6 +85,7 @@ struct NotificationListEntry: Identifiable, Equatable, Sendable {
 /// Computer-local history. It never enters ledger snapshots, exports or cloud sync.
 @MainActor
 final class AppNotifications: ObservableObject {
+    let editTransaction = PassthroughSubject<Transaction, Never>()
     static let recentLimit = 100
     @Published private(set) var events: [AppNotification] = []
     @Published private(set) var navigation: NotificationNavigation?
@@ -168,10 +170,12 @@ final class AppNotifications: ObservableObject {
 
     @discardableResult
     func finishProgress(_ id: UUID, message: String, detail: String? = nil,
-                        kind: AppNotification.Kind = .success, actions: [AppNotificationAction] = []) -> AppNotification? {
+                        kind: AppNotification.Kind = .success, actions: [AppNotificationAction] = [],
+                        transactionID: UUID? = nil) -> AppNotification? {
         guard let index = events.firstIndex(where: { $0.id == id && $0.isInProgress }) else { return nil }
         var event = events[index]
         event.message = message; event.detail = detail; event.kind = kind; event.actions = actions
+        event.transactionID = transactionID
         event.progress = nil; event.date = Date(); event.isRead = false
         events[index] = event
         persist()

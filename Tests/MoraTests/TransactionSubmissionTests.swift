@@ -62,6 +62,9 @@ final class TransactionSubmissionTests: XCTestCase {
         XCTAssertEqual(store.notifications.events.count, 1)
         XCTAssertFalse(try XCTUnwrap(store.activeNotice).isInProgress)
         XCTAssertEqual(store.activeNotice?.kind, .success)
+        let event = try XCTUnwrap(store.notifications.events.first)
+        XCTAssertEqual(event.transactionID, value.id)
+        XCTAssertEqual(try JSONDecoder().decode(AppNotification.self, from: JSONEncoder().encode(event)).transactionID, value.id)
         XCTAssertEqual(store.activeNotice?.actions, store.undoNotificationActions)
     }
 
@@ -81,6 +84,7 @@ final class TransactionSubmissionTests: XCTestCase {
         XCTAssertTrue(savedIDs.isEmpty)
         XCTAssertNil(store.error, "Background failure belongs in standard notifications")
         XCTAssertEqual(store.activeNotice?.kind, .error)
+        XCTAssertNil(store.activeNotice?.transactionID)
         let action = try XCTUnwrap(store.activeNotice?.actions.first)
         XCTAssertTrue(store.canPerformNotificationAction(action))
         store.retryTransactionSave(value.id)
