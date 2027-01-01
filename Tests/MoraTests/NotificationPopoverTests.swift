@@ -12,6 +12,13 @@ private final class BellMouseTarget: NSObject {
 
 @MainActor
 final class NotificationPopoverTests: XCTestCase {
+    override func setUpWithError() throws {
+        try super.setUpWithError()
+        // These tests bring real windows forward and repeatedly open the bell.
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["GITHUB_ACTIONS"] == "true",
+                          "Run visible notification interactions on the GitHub Actions runner.")
+    }
+
     func testRealBellMouseDownAndMouseUpToggleAnAnimatedPopoverInsteadOfReopeningIt() async throws {
         _ = NSApplication.shared
         let previousApplication = NSWorkspace.shared.frontmostApplication
