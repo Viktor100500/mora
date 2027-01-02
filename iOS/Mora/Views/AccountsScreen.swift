@@ -4,6 +4,7 @@ import FinanceCore
 struct AccountsScreen: View {
     @EnvironmentObject private var store: FinanceStore
     @EnvironmentObject private var router: AppRouter
+    @AppStorage("accounts.showArchived") private var showArchived = true
     @State private var deleting: Account?
     private var active: [Account] { store.ledger.accounts.filter { !$0.archived } }
     private var archived: [Account] { store.ledger.accounts.filter(\.archived) }
@@ -29,9 +30,14 @@ struct AccountsScreen: View {
                 }
                 if !archived.isEmpty {
                     Section {
-                        ForEach(archived) { row($0) }
-                    } header: { Text(L("Архив")) } footer: {
-                        Text(L("Архивные счета и их доходы, расходы и расписания исключены из расчетов. История сохраняется до удаления; счет можно вернуть из архива."))
+                        Toggle(L("Показывать архивные счета"), isOn: $showArchived)
+                        if showArchived {
+                            ForEach(archived) { row($0) }
+                        }
+                    } footer: {
+                        if showArchived {
+                            Text(L("Архивные счета и их доходы, расходы и расписания исключены из расчетов. История сохраняется до удаления; счет можно вернуть из архива."))
+                        }
                     }
                 }
             }

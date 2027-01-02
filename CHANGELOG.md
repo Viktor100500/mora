@@ -1,5 +1,9 @@
 # Changelog
 
+## Mac 1.7.46 (125), iPhone 1.1.13 (97) — 2027-01-01
+
+- Hide archived accounts on the Accounts screen. Each device remembers your choice.
+
 ## Mac 1.7.45 (124) — 2027-01-01
 
 - Older saved notifications now show Edit for matching merchant names. Choose by date, amount and account when several transactions match.

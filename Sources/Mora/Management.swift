@@ -6,13 +6,26 @@ let currencyList = ["RUB", "USD", "EUR", "RSD", "GBP", "CHF", "CNY", "JPY", "AED
 struct AccountsView: View {
     @EnvironmentObject var store: FinanceStore
     @Binding var sheet: EditorSheet?
+    @AppStorage("accounts.showArchived") private var showArchived = true
     @State private var deletingAccount: Account?
     var body: some View {
+        let accounts = store.ledger.accounts
+        let visibleAccounts = showArchived ? accounts : accounts.filter { !$0.archived }
         VStack(alignment: .leading, spacing: CardLayout.spacing) {
-            HStack { Text(L("\(store.ledger.accounts.count) счетов · остатки на сегодня")).font(.callout).foregroundStyle(.secondary); Spacer(); Button { sheet = .account(nil) } label: { Label(L("Добавить счет"), systemImage: "plus") }.buttonStyle(.borderedProminent) }
+            HStack {
+                Text(L("\(visibleAccounts.count) счетов · остатки на сегодня"))
+                    .font(.callout).foregroundStyle(.secondary)
+                Spacer()
+                if accounts.contains(where: \.archived) {
+                    Toggle(L("Показывать архивные счета"), isOn: $showArchived)
+                }
+                Button { sheet = .account(nil) } label: {
+                    Label(L("Добавить счет"), systemImage: "plus")
+                }.buttonStyle(.borderedProminent)
+            }
             if store.ledger.accounts.isEmpty { Card { EmptyState(icon: "wallet.bifold", title: L("Нет счетов"), text: L("Банковская карта, наличные, накопления или кредит. Укажите начальный остаток и валюту."), button: L("Добавить счет")) { sheet = .account(nil) } } }
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: CardLayout.spacing), count: 2), spacing: CardLayout.spacing) {
-                ForEach(store.ledger.accounts) { account in
+                ForEach(visibleAccounts) { account in
                     Card {
                         VStack(alignment: .leading, spacing: 22) {
                             HStack { IconTile(icon: account.kind.icon, color: account.color, size: 44); VStack(alignment: .leading, spacing: 4) { Text(account.name).font(.system(size: 16, weight: .semibold)); Text(L(account.kind.title) + (account.archived ? L(" · архив") : "")).font(.caption).foregroundStyle(.secondary) }; Spacer(); Text(account.currency).font(.caption.weight(.medium)).foregroundStyle(.secondary).padding(7).background(Color.primary.opacity(0.04)).clipShape(Capsule()) }
