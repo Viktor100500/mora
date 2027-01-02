@@ -861,6 +861,7 @@
   "Творчество": "Creativity",
   "Природа": "Nature",
   "Мир": "World",
+  "Показывать архивные счета": "Show archived accounts",
   "Архивные счета и их доходы, расходы и расписания исключены из расчетов. История сохраняется до удаления; счет можно вернуть из архива.": "Archived accounts and their income, expenses and schedules are excluded from calculations. History is kept until deletion; you can restore the account from the archive.",
   "Удалить счет окончательно": "Delete account permanently",
   "Удалить счет «{0}» окончательно?": "Permanently delete account “{0}”?",
