@@ -6,6 +6,7 @@ let currencyList = ["RUB", "USD", "EUR", "RSD", "GBP", "CHF", "CNY", "JPY", "AED
 struct AccountsView: View {
     @EnvironmentObject var store: FinanceStore
     @Binding var sheet: EditorSheet?
+    let openHistory: (UUID) -> Void
     @AppStorage("accounts.showArchived") private var showArchived = true
     @State private var deletingAccount: Account?
     var body: some View {
@@ -26,13 +27,22 @@ struct AccountsView: View {
             if store.ledger.accounts.isEmpty { Card { EmptyState(icon: "wallet.bifold", title: L("Нет счетов"), text: L("Банковская карта, наличные, накопления или кредит. Укажите начальный остаток и валюту."), button: L("Добавить счет")) { sheet = .account(nil) } } }
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: CardLayout.spacing), count: 2), spacing: CardLayout.spacing) {
                 ForEach(visibleAccounts) { account in
-                    Card {
-                        VStack(alignment: .leading, spacing: 22) {
-                            HStack { IconTile(icon: account.kind.icon, color: account.color, size: 44); VStack(alignment: .leading, spacing: 4) { Text(account.name).font(.system(size: 16, weight: .semibold)); Text(L(account.kind.title) + (account.archived ? L(" · архив") : "")).font(.caption).foregroundStyle(.secondary) }; Spacer(); Text(account.currency).font(.caption.weight(.medium)).foregroundStyle(.secondary).padding(7).background(Color.primary.opacity(0.04)).clipShape(Capsule()) }
-                            FinancialText(DisplayMoney.string(store.reportBalance(account), currency: account.currency)).font(.system(size: 30, weight: .semibold, design: .rounded))
-                            HStack { FinancialText(L("Начальный остаток: \(DisplayMoney.string(account.openingBalance, currency: account.currency))")).font(.caption).foregroundStyle(.secondary); Spacer(); GlassEditButton(title: "Редактировать счет") { sheet = .account(account) } }
-                        }
-                    }.opacity(account.archived ? 0.65 : 1)
+                    Button { openHistory(account.id) } label: {
+                        Card {
+                            VStack(alignment: .leading, spacing: 22) {
+                                HStack { IconTile(icon: account.kind.icon, color: account.color, size: 44); VStack(alignment: .leading, spacing: 4) { Text(account.name).font(.system(size: 16, weight: .semibold)); Text(L(account.kind.title) + (account.archived ? L(" · архив") : "")).font(.caption).foregroundStyle(.secondary) }; Spacer(); Text(account.currency).font(.caption.weight(.medium)).foregroundStyle(.secondary).padding(7).background(Color.primary.opacity(0.04)).clipShape(Capsule()); Image(systemName: "chevron.right").foregroundStyle(.tertiary) }
+                                FinancialText(DisplayMoney.string(store.reportBalance(account), currency: account.currency)).font(.system(size: 30, weight: .semibold, design: .rounded))
+                                FinancialText(L("Начальный остаток: \(DisplayMoney.string(account.openingBalance, currency: account.currency))"))
+                                    .font(.caption).foregroundStyle(.secondary)
+                                    .padding(.trailing, 44).frame(minHeight: 36)
+                            }
+                        }.opacity(account.archived ? 0.65 : 1)
+                    }
+                    .buttonStyle(.plain)
+                    .overlay(alignment: .bottomTrailing) {
+                        GlassEditButton(title: "Редактировать счет") { sheet = .account(account) }
+                            .padding(22)
+                    }
                     .contextMenu {
                         Button(L("Редактировать")) { sheet = .account(account) }
                         Button(account.archived ? L("Вернуть из архива") : L("Архивировать")) { Task { @MainActor in  await store.setAccountArchived(account.id, archived: !account.archived)  } }
