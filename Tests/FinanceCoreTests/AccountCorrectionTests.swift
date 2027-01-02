@@ -21,6 +21,50 @@ final class AccountCorrectionTests: XCTestCase {
         try automation.run("update_account", arguments: ["request_id": "fix"].merging(values) { _, new in new })
     }
 
+    func testFutureFeesPreserveHistoryAndApplyOnceOnNewExpenses() async throws {
+        let original = try read()
+        var args: [String: Any] = [
+            "request_id": "fees", "account": "New bank", "account_id": original.accounts[0].id.uuidString,
+            "expected_conversion_fee_percent": "0", "expected_same_currency_fee_percent": "0",
+            "conversion_fee_percent": "2.5", "same_currency_fee_percent": "1"
+        ]
+        let preview = try automation.run("set_future_fees", arguments: args)
+        XCTAssertEqual(preview["saved"] as? Bool, false)
+        XCTAssertEqual(try read().accounts, original.accounts)
+        args["dry_run"] = false
+        for invalid in [["conversion_fee_percent": "-1"], ["same_currency_fee_percent": "101"],
+                        ["account_id": UUID().uuidString], ["expected_conversion_fee_percent": "1"],
+                        ["expected_same_currency_fee_percent": "1"]] {
+            XCTAssertThrowsError(try automation.run("set_future_fees", arguments: args.merging(invalid) { _, v in v }))
+        }
+        XCTAssertEqual(try read().accounts, original.accounts)
+        XCTAssertEqual(try automation.run("set_future_fees", arguments: args)["updated"] as? Bool, true)
+        XCTAssertEqual(try automation.run("set_future_fees", arguments: args)["updated"] as? Bool, false)
+        let saved = try read()
+        XCTAssertEqual(saved.transactions, original.transactions)
+        XCTAssertEqual(saved.accounts[1], original.accounts[1])
+        XCTAssertEqual(saved.accounts[0].openingBalance, original.accounts[0].openingBalance)
+        let entries = ["RSD", "EUR"].map { ["date": "2026-12-01", "merchant": "Store", "currency": $0,
+                                            "amount": "-100", "type": "expense", "account": "New bank"] }
+        _ = try await automation.runAsync("add_entries", arguments: ["request_id": "purchases", "entries": entries]) {
+            amount, from, to, date in
+            CardConversion(originalAmount: amount, originalCurrency: from, accountCurrency: to, rate: 100, date: date)
+        }
+        let purchases = try read().transactions
+        XCTAssertEqual(purchases.map(\.amount), [-100, -101, -10250])
+        XCTAssertNil(purchases.last?.sameCurrencyFee)
+        let listed = try automation.run("list_entries", arguments: [:])["entries"] as? [[String: Any]]
+        let local = listed?.first { $0["amount"] as? String == "-101" }
+        XCTAssertEqual(local?["original_amount"] as? String, "-100")
+        XCTAssertEqual(local?["bank_fee_percent"] as? String, "1")
+        args["expected_conversion_fee_percent"] = "2.5"
+        args["expected_same_currency_fee_percent"] = "1"
+        args["conversion_fee_percent"] = "0"
+        args["same_currency_fee_percent"] = "0"
+        _ = try automation.run("set_future_fees", arguments: args)
+        XCTAssertEqual(try read().transactions, purchases)
+    }
+
     func testOpeningBalancePreviewsThenSavesAndKeepsHistory() throws {
         let before = try Data(contentsOf: file)
         let preview = try update(["account": "New bank", "expected_opening_balance": "780155.95", "opening_balance": "0"])

@@ -1,5 +1,9 @@
 # Changelog
 
+## MCP 1.2.6 — 2027-01-02
+
+- Set separate fee estimates for new foreign and same-currency purchases on an active account. Preview both rates and check the account identity and previous rates before saving. Existing purchases and balances stay unchanged.
+
 ## Mac 1.7.47 (126), iPhone 1.1.14 (98) — 2027-01-02
 
 - On iPhone, type a merchant name when checking a bank message. Use it once or remember it for that bank and merchant on this phone. A past message in the journal can also set or clear the name for future purchases.

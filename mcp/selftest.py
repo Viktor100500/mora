@@ -31,7 +31,7 @@ async def exercise_stdio(directory: Path) -> None:
             initialized = await session.initialize()
             assert initialized.serverInfo.name == "Mora"
             listing = await session.list_tools()
-            assert len(listing.tools) == 15
+            assert len(listing.tools) == 16
             assert all(t.inputSchema.get("type") == "object" for t in listing.tools)
             resources = await session.list_resources()
             assert {str(r.uri) for r in resources.resources} == {"mora://context", "mora://csv-format"}
@@ -111,6 +111,15 @@ async def exercise_stdio(directory: Path) -> None:
             assert (await successful(session, "mora_update_account", rename))["account"] == "Test EUR card"
             assert (await successful(session, "mora_update_account", dict(rename, request_id="stdio-rename-back", account="Test EUR card", new_name="Test EUR")))["account"] == "Test EUR"
             numeric = dict(entry, amount=42)
+            card = next(a for a in (await successful(session, "mora_context", {}))["accounts"] if a["name"] == "Test EUR")
+            fees = dict(request_id="future-fees", account=card["name"], account_id=card["id"],
+                        expected_conversion_fee_percent=card["conversion_fee_percent"],
+                        expected_same_currency_fee_percent=card["same_currency_fee_percent"],
+                        conversion_fee_percent="1.5", same_currency_fee_percent="1")
+            assert not (await successful(session, "mora_set_future_fees", fees))["saved"]
+            assert (await successful(session, "mora_set_future_fees", dict(fees, dry_run=False)))["updated"]
+            updated = next(a for a in (await successful(session, "mora_context", {}))["accounts"] if a["id"] == card["id"])
+            assert updated == dict(card, conversion_fee_percent="1.5", same_currency_fee_percent="1")
             assert (await session.call_tool("mora_add_entries", {"request_id": "not-string", "entries": [numeric]})).isError
     # A read-only server rejects writes even when a client calls them directly.
     parameters.args += ["--read-only"]
@@ -119,6 +128,8 @@ async def exercise_stdio(directory: Path) -> None:
             await session.initialize()
             assert (await successful(session, "mora_list_entries", {}))["total"] == 2
             readonly_fix = {"request_id": "readonly-fix", "changes": [{"id": readonly_ids[0], "expected_amount": "-130", "amount": "-131"}]}
+            assert not (await successful(session, "mora_set_future_fees", fees))["saved"]
+            assert (await session.call_tool("mora_set_future_fees", dict(fees, dry_run=False))).isError
             assert not (await successful(session, "mora_update_entries", readonly_fix))["saved"]
             assert (await session.call_tool("mora_update_entries", dict(readonly_fix, dry_run=False))).isError
             readonly_delete = {"request_id": "readonly-delete", "entries": [{"id": readonly_ids[0], "expected_amount": "-130"}], "dry_run": False}
@@ -167,7 +178,7 @@ async def exercise_http(directory: Path) -> None:
                 async with streamable_http_client(url, http_client=client) as streams:
                     async with ClientSession(streams[0], streams[1]) as session:
                         await session.initialize()
-                        assert len((await session.list_tools()).tools) == 15
+                        assert len((await session.list_tools()).tools) == 16
                         context = await successful(session, "mora_context", {})
                         assert len(context["accounts"]) == 2
                         account = await successful(session, "mora_create_account", {"name": "HTTP USD", "currency": "USD", "opening_balance": "10"})
