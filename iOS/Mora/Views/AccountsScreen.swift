@@ -107,8 +107,7 @@ struct AccountDetailScreen: View {
     @EnvironmentObject private var router: AppRouter
     let accountID: UUID
     @State private var deleting = false
-    /// The 200 newest rows; nil until the first background result.
-    @State private var recentRows: [Transaction]?
+    @State private var history: AccountHistory?
 
     private struct RowsKey: Equatable { var accountID: UUID; var revision: UInt64 }
 
@@ -136,33 +135,48 @@ struct AccountDetailScreen: View {
                         }
                     }.padding(.vertical, 4)
                 }
-                Section {
-                    Button { router.open(.account(account)) } label: { Label(L("Редактировать счет"), systemImage: "pencil") }
-                    Button { Task { await store.setAccountArchived(account.id, archived: !account.archived) } } label: {
-                        Label(account.archived ? L("Вернуть из архива") : L("Архивировать"), systemImage: account.archived ? "tray.and.arrow.up" : "archivebox")
-                    }
-                    if account.archived {
-                        Button(role: .destructive) { deleting = true } label: { Label(L("Удалить счет окончательно"), systemImage: "trash") }
-                    }
-                }
-                Section(L("Операции")) {
-                    if let recentRows {
-                        if recentRows.isEmpty { Text(L("Операций нет")).foregroundStyle(.secondary) }
-                        ForEach(recentRows) { row in
-                            Button { router.open(.transaction(row)) } label: { TransactionRow(transaction: row, ledger: store.ledger) }.buttonStyle(.plain)
+                if let history {
+                    if !history.groups.isEmpty {
+                        Section(L("Категории") + " · " + L("За всё время")) {
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: 8) {
+                                    categoryButton(nil, currency: account.currency, selected: history.selection == nil)
+                                    ForEach(history.groups) { group in
+                                        categoryButton(group, currency: account.currency, selected: history.selection == group.id)
+                                    }
+                                }
+                            }
+                            .listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
                         }
                     }
+                    operations(history, account: account)
+                } else {
+                    ProgressView().frame(maxWidth: .infinity)
                 }
             }
             .task(id: RowsKey(accountID: account.id, revision: store.revision)) {
                 let id = account.id, snapshot = store.ledger.withoutChangeHistory()
-                let value = await BackgroundWork.shared.perform {
-                    Array(snapshot.transactions.filter { $0.accountID == id || $0.destinationAccountID == id }.sorted { $0.date > $1.date }.prefix(200))
-                }
+                var result = await BackgroundWork.shared.perform { AccountHistory(accountID: id, ledger: snapshot) }
                 guard !Task.isCancelled else { return }
-                recentRows = value
+                result.preservePosition(from: history)
+                history = result
             }
             .navigationTitle(account.name)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Button { router.open(.account(account)) } label: { Label(L("Редактировать счет"), systemImage: "pencil") }
+                        Button { Task { await store.setAccountArchived(account.id, archived: !account.archived) } } label: {
+                            Label(account.archived ? L("Вернуть из архива") : L("Архивировать"), systemImage: account.archived ? "tray.and.arrow.up" : "archivebox")
+                        }
+                        if account.archived {
+                            Button(role: .destructive) { deleting = true } label: { Label(L("Удалить счет окончательно"), systemImage: "trash") }
+                        }
+                    } label: {
+                        Image(systemName: "ellipsis.circle")
+                    }.accessibilityLabel(L("Действия со счетом"))
+                }
+            }
             .confirmationDialog(L("Удалить счет «\(account.name)» окончательно?"), isPresented: $deleting, titleVisibility: .visible) {
                 Button(L("Удалить счет окончательно"), role: .destructive) { Task { await store.deleteArchivedAccount(account.id) } }
             } message: {
@@ -172,6 +186,50 @@ struct AccountDetailScreen: View {
             ContentUnavailableView(L("Счет удален"), systemImage: "wallet.bifold")
         }
     }
+    private func operations(_ data: AccountHistory, account: Account) -> some View {
+        Section {
+            if data.count == 0 { Text(L("Операций нет")).foregroundStyle(.secondary) }
+            ForEach(data.visibleRows) { row in
+                Button { router.open(.transaction(row)) } label: {
+                    TransactionRow(transaction: row, ledger: store.ledger, historyAccount: account)
+                }.buttonStyle(.plain)
+            }
+            if data.visibleRows.count < data.count, let last = data.visibleRows.last {
+                ProgressView().frame(maxWidth: .infinity).id("more-\(last.id)")
+                    .onAppear { history?.loadMore(after: last.id) }
+            }
+        } header: {
+            HStack {
+                Text(L("Операции") + " · " + data.count.formatted())
+                Spacer()
+                if data.selection != nil {
+                    Button(L("Все операции")) { history?.select(nil) }
+                }
+            }
+        }
+    }
+
+    private func categoryButton(_ group: AccountHistory.Group?, currency: String, selected: Bool) -> some View {
+        Button {
+            if group != nil || !selected { history?.select(selected ? nil : group?.id) }
+        } label: {
+            HStack(spacing: 8) {
+                IconTile(icon: group?.icon ?? "list.bullet", color: group?.category?.color ?? "gray", size: 32)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text((group?.category?.name ?? L(group?.fallbackTitle ?? "Все операции")) + (group.map { " · \($0.count)" } ?? ""))
+                        .font(.subheadline.weight(.medium))
+                    if let group {
+                        FinancialText((group.total > 0 ? "+" : "") + DisplayMoney.string(group.total, currency: currency))
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .padding(.horizontal, 12).frame(minHeight: 60)
+            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14))
+            .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(selected ? Color.moraGreen : .clear, lineWidth: 2) }
+        }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
 }
 
 struct AccountEditor: View {

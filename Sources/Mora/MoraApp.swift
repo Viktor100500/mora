@@ -106,6 +106,7 @@ struct ContentView: View {
     @State private var month = Dates.month(Date())
     @State private var requestedMonth: Date?
     @State private var monthPreparation: Task<Void, Never>?
+    @State private var historyAccountID: UUID?
     @State private var transactionFilters = TransactionSearch()
     @AppStorage("mora.didSeeWelcome") private var didSeeWelcome = false
     @State private var confirmStart = false
@@ -145,7 +146,11 @@ struct ContentView: View {
             VStack(spacing: 0) {
                 if store.isDemo { demoBanner }
                 Group {
-                    if page == .transactions {
+                    if page == .accounts, let id = historyAccountID, let account = store.ledger.account(id) {
+                        AccountHistoryView(account: account, sheet: $sheet) { historyAccountID = nil }
+                            .id(id)
+                            .padding(24).frame(maxWidth: 1320).frame(maxWidth: .infinity, maxHeight: .infinity)
+                    } else if page == .transactions {
                         VStack(alignment: .leading, spacing: 20) {
                             header
                             TransactionsView(sheet: $sheet, filters: $transactionFilters)
@@ -157,7 +162,7 @@ struct ContentView: View {
                                 switch page {
                                 case .overview: DashboardView(month: month, page: $page, sheet: $sheet)
                                 case .transactions: EmptyView() // This screen owns its scrolling above.
-                                case .accounts: AccountsView(sheet: $sheet)
+                                case .accounts: AccountsView(sheet: $sheet) { historyAccountID = $0 }
                                 case .budgets: BudgetsView(month: month, sheet: $sheet)
                                 case .goals: GoalsView(sheet: $sheet)
                                 case .recurring: RecurringView(sheet: $sheet)
@@ -204,6 +209,7 @@ struct ContentView: View {
         .modifier(FloatingNotificationOverlay(
             event: showingLaunchScreen && store.activeNotice?.isInProgress != true ? nil : store.activeNotice,
             close: { store.notice = nil }))
+        .onChange(of: page) { historyAccountID = nil }
         .smoothUpdates(value: page)
         .smoothUpdates(value: month)
         .onDisappear { monthPreparation?.cancel() }
@@ -367,13 +373,13 @@ struct ContentView: View {
             }.padding(.horizontal, 22).padding(.top, 26).padding(.bottom, 28)
             Text(L("ВАШИ ФИНАНСЫ")).font(.system(size: 9, weight: .semibold)).tracking(1.6).foregroundStyle(.secondary).padding(.horizontal, 24).padding(.bottom, 10)
             ForEach(Page.allCases.filter { $0 != .settings && $0.isVisible(in: store.ledger.preferences) }) { item in
-                Button { var transaction = SwiftUI.Transaction(); transaction.disablesAnimations = true; withTransaction(transaction) { page = item } } label: {
+                Button { var transaction = SwiftUI.Transaction(); transaction.disablesAnimations = true; withTransaction(transaction) { historyAccountID = nil; page = item } } label: {
                     HStack(spacing: 12) { Image(systemName: item.icon).font(.system(size: 15)).frame(width: 20); Text(L(item.title)).font(.system(size: 13, weight: page == item ? .semibold : .regular)); Spacer() }
                         .foregroundStyle(page == item ? Color.moraGreen : Color.primary.opacity(0.72)).padding(.horizontal, 13).padding(.vertical, 12).background(page == item ? Color.moraGreen.opacity(0.10) : .clear).clipShape(RoundedRectangle(cornerRadius: 10)).contentShape(RoundedRectangle(cornerRadius: 10))
                 }.buttonStyle(.plain).padding(.horizontal, 12).padding(.vertical, 2)
             }
             Spacer(minLength: 24)
-            Button { page = .accounts } label: {
+            Button { historyAccountID = nil; page = .accounts } label: {
             VStack(alignment: .leading, spacing: 8) {
                 Label(L("Общий капитал"), systemImage: "chart.line.uptrend.xyaxis").font(.caption).foregroundStyle(.secondary)
                 FinancialText(netWorthText).font(.system(size: SidebarLayout.netWorthFontSize(for: netWorthText, sidebarWidth: sidebarWidth), weight: .semibold, design: .rounded)).lineLimit(1).minimumScaleFactor(0.5).accessibilityIdentifier("sidebar.netWorth")

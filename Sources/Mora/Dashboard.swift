@@ -194,9 +194,11 @@ struct TransactionRow: View {
     private let category: Category?
     private let account: Account?
     private let destinationName: String
+    private let historyAccount: Account?
     var merchantLines: Int? = 1
     var showsNote = false
-    init(transaction: Transaction, ledger: Ledger, merchantLines: Int? = 1, showsNote: Bool = false) {
+    init(transaction: Transaction, ledger: Ledger, merchantLines: Int? = 1, showsNote: Bool = false, historyAccount: Account? = nil) {
+        self.historyAccount = historyAccount
         self.transaction = transaction
         category = ledger.category(transaction.categoryID)
         account = ledger.account(transaction.accountID)
@@ -204,6 +206,17 @@ struct TransactionRow: View {
         self.merchantLines = merchantLines
         self.showsNote = showsNote
     }
+    private var rowAmount: String {
+        let amount = historyAccount.flatMap { transaction.amount(on: $0.id) } ?? transaction.amount
+        let prefix = (historyAccount != nil ? amount > 0 : transaction.kind == .income) ? "+" : ""
+        return prefix + DisplayMoney.string(amount, currency: historyAccount?.currency ?? account?.currency ?? "RUB")
+    }
+
+    private var dateText: String {
+        let style = Date.FormatStyle.dateTime.day().month(.abbreviated).hour().minute().locale(L10n.locale)
+        return transaction.date.formatted(historyAccount == nil ? style : style.year())
+    }
+
     var body: some View {
         HStack(spacing: 12) {
             IconTile(icon: transaction.kind == .transfer ? "arrow.left.arrow.right" : category?.icon ?? "tag", color: category?.color ?? (transaction.kind == .income ? "green" : "gray"), size: 36)
@@ -237,8 +250,8 @@ struct TransactionRow: View {
             }.frame(maxWidth: .infinity, alignment: .leading).layoutPriority(1)
             Spacer(minLength: 12)
             VStack(alignment: .trailing, spacing: 4) {
-                FinancialText((transaction.kind == .income ? "+" : "") + DisplayMoney.string(transaction.amount, currency: account?.currency ?? "RUB")).font(.system(size: 13, weight: .semibold, design: .rounded)).foregroundStyle(transaction.kind == .income ? Color.moraGreen : .primary).monospacedDigit()
-                Text(transaction.date.formatted(.dateTime.day().month(.abbreviated).hour().minute().locale(L10n.locale))).font(.system(size: 10)).foregroundStyle(.secondary)
+                FinancialText(rowAmount).font(.system(size: 13, weight: .semibold, design: .rounded)).foregroundStyle(transaction.kind == .income ? Color.moraGreen : .primary).monospacedDigit()
+                Text(dateText).font(.system(size: 10)).foregroundStyle(.secondary)
             }
             .fixedSize(horizontal: true, vertical: false)
         }.padding(.vertical, 3).smoothUpdates(value: transaction)

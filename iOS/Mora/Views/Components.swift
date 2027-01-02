@@ -10,14 +10,23 @@ struct TransactionRow: View {
     private let category: Category?
     private let account: Account?
     private let destinationName: String
+    private let historyAccount: Account?
     var showsDate = true
 
-    init(transaction: Transaction, ledger: Ledger, showsDate: Bool = true) {
+    init(transaction: Transaction, ledger: Ledger, showsDate: Bool = true, historyAccount: Account? = nil) {
+        self.historyAccount = historyAccount
         self.transaction = transaction
         category = ledger.category(transaction.categoryID)
         account = ledger.account(transaction.accountID)
         destinationName = transaction.destinationAccountID.flatMap { ledger.account($0)?.name } ?? ""
         self.showsDate = showsDate
+    }
+
+    private var rowAmount: String {
+        if let historyAccount, let amount = transaction.amount(on: historyAccount.id) {
+            return (amount > 0 ? "+" : "") + DisplayMoney.string(amount, currency: historyAccount.currency)
+        }
+        return DisplayMoney.signed(transaction, currency: account?.currency ?? "RUB")
     }
 
     private var iconSize: CGFloat { min(iconDimension, 60) }
@@ -32,8 +41,12 @@ struct TransactionRow: View {
     }
 
     private var dateText: String {
-        showsDate ? transaction.date.formatted(.dateTime.day().month(.abbreviated).hour().minute().locale(L10n.locale))
-                  : transaction.date.formatted(.dateTime.hour().minute().locale(L10n.locale))
+        let time = Date.FormatStyle.dateTime.hour().minute().locale(L10n.locale)
+        if !showsDate { return transaction.date.formatted(time) }
+        if historyAccount != nil {
+            return transaction.date.formatted(time.day().month(.twoDigits).year())
+        }
+        return transaction.date.formatted(time.day().month(.abbreviated))
     }
 
     private var merchant: some View {
@@ -54,7 +67,7 @@ struct TransactionRow: View {
     /// The amount is its own object: a capsule that never shrinks or wraps.
     private var amountChip: some View {
         let income = transaction.kind == .income
-        return FinancialText(DisplayMoney.signed(transaction, currency: account?.currency ?? "RUB"))
+        return FinancialText(rowAmount)
             .font(.subheadline.weight(.semibold))
             .foregroundStyle(income ? Color.moraGreen : .primary)
             .lineLimit(1)

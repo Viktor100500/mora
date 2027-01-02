@@ -1,5 +1,9 @@
 # Changelog
 
+## Mac 1.7.48 (127), iPhone 1.1.15 (99) — 2027-01-02
+
+- Open an account to browse its full history, newest first. Select a category to filter the list or choose All transactions to clear the filter. Incoming transfers show the amount credited in the receiving account’s currency.
+
 ## Mac 1.7.47 (126), iPhone 1.1.14 (98) — 2027-01-02
 
 - On iPhone, type a merchant name when checking a bank message. Use it once or remember it for that bank and merchant on this phone. A past message in the journal can also set or clear the name for future purchases.
