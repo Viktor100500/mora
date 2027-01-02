@@ -73,7 +73,7 @@ def create_server(bridge_path: Path, data_dir: Path | None = None, port: int = 8
 
     def invoke(command: str, arguments: dict[str, Any]) -> dict[str, Any]:
         if read_only and command not in {"context", "preview_entries", "monthly_summary", "list_entries"}:
-            if command not in {"import_csv", "reassign_entries", "reconcile_balance", "update_entries", "delete_entries", "update_account"} or not arguments.get("dry_run", True):
+            if command not in {"import_csv", "reassign_entries", "reconcile_balance", "update_entries", "delete_entries", "update_account", "set_future_fees"} or not arguments.get("dry_run", True):
                 raise ToolError("Этот сервер запущен в режиме только чтения.")
         payload = json.dumps({"command": command, "arguments": arguments}, ensure_ascii=False)
         if len(payload.encode("utf-8")) > 3_000_000:
@@ -157,6 +157,19 @@ def create_server(bridge_path: Path, data_dir: Path | None = None, port: int = 8
     ) -> dict[str, Any]:
         """Only when the user explicitly asks: correct the starting balance of an account that was set up wrongly (for example, entered as a later snapshot although the account opened at zero and its history is being recorded), rename it, and/or archive or unarchive it. Renaming keeps every entry; a name used by another account fails. Never use it to make a balance match: a confirmed difference is recorded with mora_reconcile_balance or real entries. Accepts archived accounts by exact name. expected_opening_balance comes from mora_context; stale values fail. Returns the balance before and after. To record entries on an archived account, unarchive it, write, then archive it again. First dry_run=true, then false with the same arguments. Undoable in Mora."""
         return await call("update_account", {"request_id": request_id, "account": account, "expected_opening_balance": expected_opening_balance, "opening_balance": opening_balance, "archived": archived, "new_name": new_name, "dry_run": dry_run})
+
+    @mcp.tool(annotations=WRITE)
+    async def mora_set_future_fees(
+        request_id: RequestID, account: Name, account_id: Annotated[str, Field(min_length=36, max_length=36)],
+        expected_conversion_fee_percent: Money, expected_same_currency_fee_percent: Money,
+        conversion_fee_percent: Money, same_currency_fee_percent: Money, dry_run: bool = True,
+    ) -> dict[str, Any]:
+        """Only on request, set fee estimates for newly recorded expenses on one active account. Use its name, id and both current percentages from mora_context. Foreign and same-currency rates are alternatives, each 0–100. Pass the current rate for any unchanged field. Does not reprice existing entries. Preview first, then repeat with dry_run=false."""
+        return await call("set_future_fees", {"request_id": request_id, "account": account, "account_id": account_id,
+                          "expected_conversion_fee_percent": expected_conversion_fee_percent,
+                          "expected_same_currency_fee_percent": expected_same_currency_fee_percent,
+                          "conversion_fee_percent": conversion_fee_percent, "same_currency_fee_percent": same_currency_fee_percent,
+                          "dry_run": dry_run})
 
     @mcp.tool(annotations=WRITE)
     async def mora_reconcile_balance(

@@ -1,5 +1,9 @@
 # Changelog
 
+## MCP 1.2.6 — 2027-01-02
+
+- Set separate fee estimates for new foreign and same-currency purchases on an active account. Preview both rates and check the account identity and previous rates before saving. Existing purchases and balances stay unchanged.
+
 ## Mac 1.7.48 (127), iPhone 1.1.15 (99) — 2027-01-02
 
 - Open an account to browse its full history, newest first. Select a category to filter the list or choose All transactions to clear the filter. Incoming transfers show the amount credited in the receiving account’s currency.

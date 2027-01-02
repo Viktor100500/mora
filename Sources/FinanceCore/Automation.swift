@@ -132,7 +132,7 @@ public struct MoraAutomation {
                 "today": Dates.string(Date()), "time_zone": TimeZone.current.identifier,
                 "balance_date": Dates.string(balanceDate),
                 "base_currency": ledger.preferences.baseCurrency,
-                "accounts": ledger.accounts.map { ["id": $0.id.uuidString, "name": $0.name, "currency": $0.currency, "kind": $0.kind.rawValue, "opening_balance": Money.plain($0.openingBalance), "balance": Money.plain(ledger.balance($0, through: balanceDate)), "archived": $0.archived, "conversion_fee_percent": Money.plain($0.bankFeePercent)] as [String: Any] },
+                "accounts": ledger.accounts.map { ["id": $0.id.uuidString, "name": $0.name, "currency": $0.currency, "kind": $0.kind.rawValue, "opening_balance": Money.plain($0.openingBalance), "balance": Money.plain(ledger.balance($0, through: balanceDate)), "archived": $0.archived, "conversion_fee_percent": Money.plain($0.bankFeePercent), "same_currency_fee_percent": Money.plain($0.purchaseFeePercent)] as [String: Any] },
                 "categories": ledger.categories.map { ["name": $0.name, "type": $0.kind.rawValue] },
                 "budgets": ledger.budgets.map { ["category": ledger.category($0.categoryID)?.name ?? "", "limit": Money.plain($0.limit)] },
                 "goals": ledger.goals.map { ["name": $0.name, "target": Money.plain($0.target), "saved": Money.plain($0.saved), "deadline": Dates.string($0.deadline)] },
@@ -173,6 +173,8 @@ public struct MoraAutomation {
             return try deleteEntries(arguments)
         case "update_account":
             return try updateAccount(arguments)
+        case "set_future_fees":
+            return try setFutureFees(arguments)
         case "create_account":
             let name = try string(arguments, "name", max: 256)
             let currency = try string(arguments, "currency").uppercased()
@@ -461,6 +463,49 @@ public struct MoraAutomation {
         return ["saved": !dryRun, "deleted": removed.count, "entries": removed.map { entry($0, ledger: snapshot) }]
     }
 
+    /// Update defaults only. The ledger's repricing methods deliberately rewrite historical purchases.
+    private func setFutureFees(_ arguments: [String: Any]) throws -> [String: Any] {
+        _ = try string(arguments, "request_id", max: 128)
+        let name = try string(arguments, "account", max: 256)
+        let id = try string(arguments, "account_id", max: 36)
+        func percent(_ key: String) throws -> Decimal {
+            let value = try decimal(arguments, key)
+            guard (0...100).contains(value) else { throw LedgerError.invalid("Комиссия должна быть от 0 до 100%.") }
+            return value
+        }
+        let expectedFX = try percent("expected_conversion_fee_percent")
+        let expectedSame = try percent("expected_same_currency_fee_percent")
+        let fx = try percent("conversion_fee_percent")
+        let same = try percent("same_currency_fee_percent")
+        let dryRun = arguments["dry_run"] as? Bool ?? true
+        func apply(_ ledger: inout Ledger) throws -> Account {
+            let before = try account(named: name, ledger: ledger)
+            guard before.id == UUID(uuidString: id),
+                  let index = ledger.accounts.firstIndex(where: { $0.id == before.id }) else {
+                throw LedgerError.invalid("Счет изменился. Повторите чтение контекста.")
+            }
+            if before.bankFeePercent == fx && before.purchaseFeePercent == same { return before }
+            guard before.bankFeePercent == expectedFX && before.purchaseFeePercent == expectedSame else {
+                throw LedgerError.invalid("Комиссии изменились. Повторите чтение контекста.")
+            }
+            ledger.accounts[index].conversionFeePercent = fx == 0 ? nil : fx
+            ledger.accounts[index].sameCurrencyFeePercent = same == 0 ? nil : same
+            if same > 0 { ledger.schemaVersion = max(ledger.schemaVersion, 5) }
+            return before
+        }
+        var ledger = try load()
+        var before = try apply(&ledger)
+        if !dryRun {
+            ledger = try LedgerFile.mutate(at: fileURL) { before = try apply(&$0) }
+        }
+        return ["saved": !dryRun, "updated": before.bankFeePercent != fx || before.purchaseFeePercent != same,
+                "account": before.name, "account_id": before.id.uuidString, "currency": before.currency,
+                "balance": Money.plain(ledger.balance(before, through: Date())),
+                "conversion_fee_percent_before": Money.plain(before.bankFeePercent),
+                "same_currency_fee_percent_before": Money.plain(before.purchaseFeePercent),
+                "conversion_fee_percent": Money.plain(fx), "same_currency_fee_percent": Money.plain(same)]
+    }
+
     /// Fix an account set up with a wrong starting balance, or archive/unarchive it.
     /// Never a reconciliation tool: a confirmed balance difference is a dated transaction.
     private func updateAccount(_ arguments: [String: Any]) throws -> [String: Any] {
@@ -643,9 +688,9 @@ public struct MoraAutomation {
          "category": ledger.category(value.categoryID)?.name ?? "", "type": value.kind.rawValue, "note": value.note,
          "tags": value.tags, "external_id": value.externalID ?? "", "to_account": value.destinationAccountID.flatMap { ledger.account($0)?.name } ?? "",
          "to_amount": value.destinationAmount.map(Money.plain) ?? "",
-         "original_amount": value.conversion.map { Money.plain($0.originalAmount) } ?? Money.plain(value.amount),
+         "original_amount": Money.plain(value.conversion?.originalAmount ?? value.sameCurrencyFee?.originalAmount ?? value.amount),
          "original_currency": value.conversion?.originalCurrency ?? ledger.account(value.accountID)?.currency ?? "",
-         "bank_fee_percent": value.conversion.map { Money.plain($0.feePercent) } ?? "0",
+         "bank_fee_percent": Money.plain(value.conversion?.feePercent ?? value.sameCurrencyFee?.percent ?? 0),
          "exchange_rate": value.conversion.map { Money.plain($0.rate) } ?? "1", "exchange_provider": value.conversion?.provider ?? ""]
     }
 }
