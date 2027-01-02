@@ -30,7 +30,10 @@ struct BankAlert: Codable, Identifiable, Equatable, Sendable {
     var text: String
     var amount = ""
     var currency = ""
+    // Keep the bank descriptor intact for learning, Wallet matching and replay checks.
     var merchant = ""
+    var customMerchant: String?
+    var purchaseMerchant: String { customMerchant ?? merchant }
     var cardLast4 = ""
     var income = false
     var state: State
@@ -91,6 +94,45 @@ struct BankAlert: Codable, Identifiable, Equatable, Sendable {
     }
 }
 
+/// Local to this phone, like the bank formats. An alias belongs to a specific
+/// bank and descriptor, never to the format shared by all of its purchases.
+enum BankMerchantNames {
+    private typealias Names = [String: [String: String]]
+
+    private static func file(in directory: URL) -> URL {
+        directory.appending(path: "Rules/MerchantNames.json")
+    }
+
+    private static func names(in directory: URL) throws -> Names {
+        let url = file(in: directory)
+        guard FileManager.default.fileExists(atPath: url.path) else { return [:] }
+        return try JSONDecoder().decode(Names.self, from: Data(contentsOf: url))
+    }
+
+    private static func key(_ value: String) -> String {
+        value.split(whereSeparator: \.isWhitespace).joined(separator: " ").lowercased()
+    }
+
+    static func name(for alert: BankAlert, in directory: URL = BankAlertLog.directory) -> String? {
+        guard alert.wallet != true, !alert.merchant.isEmpty else { return nil }
+        return try? names(in: directory)[key(alert.source)]?[key(alert.merchant)]
+    }
+
+    static func save(_ name: String?, for alert: BankAlert, in directory: URL = BankAlertLog.directory) throws {
+        let merchant = key(alert.merchant)
+        guard alert.wallet != true, !merchant.isEmpty else { return }
+        let source = key(alert.source)
+        var all = try names(in: directory)
+        let value = name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let alias = value.isEmpty || value == alert.merchant ? nil : value
+        guard all[source]?[merchant] != alias else { return }
+        all[source, default: [:]][merchant] = alias
+        let url = file(in: directory)
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try JSONEncoder().encode(all).write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+    }
+}
+
 /// One file per message like the Wallet journal, writable while the iPhone is
 /// locked after its first unlock. Writes after `record` go through `BankAlertDelivery`.
 enum BankAlertLog {
@@ -127,9 +169,11 @@ enum BankAlertLog {
     private static func classify(_ alert: inout BankAlert, as value: BankMessage.Parsed, sending: Bool,
                                  directory: URL, walletRuns: [WalletRun]) throws {
         alert.apply(value)
+        alert.customMerchant = BankMerchantNames.name(for: alert, in: directory)
         alert.walletPaymentAt = delayedPayment(for: alert, runs: walletRuns)
         // Nothing is saved before both lookups, so one read serves them.
         let existing = alerts(in: directory)
+        if alert.suppressReplay(in: existing) { return }
         if let run = pairableRun(for: alert, in: walletRuns, pairedIn: directory, existing: existing) {
             alert.state = .duplicate; alert.walletRunID = run.id
             alert.lastError = "Эта покупка уже пришла из Wallet: сообщение не отправлено."
@@ -222,7 +266,7 @@ enum BankAlertLog {
         return candidates.count == 1 ? candidates.first : nil
     }
 
-    /// Repeated messages with the same wording remain separate purchases.
+    /// Apart from immediate replays, messages of the same format are separate purchases.
     static func formatKey(_ text: String) -> String {
         String(text.split(separator: "\n").first ?? "").lowercased().filter(\.isLetter)
     }
@@ -392,6 +436,25 @@ enum BankAlertLog {
 }
 
 extension BankAlert {
+    /// A shortcut can deliver the very same notification more than once. Compare
+    /// the entire body (including timestamps and balances), not just the price.
+    /// Swift String equality also handles canonical Unicode variants in old logs.
+    mutating func suppressReplay(in alerts: [BankAlert]) -> Bool {
+        guard wallet != true, channel != nil, !source.isEmpty, !text.isEmpty, !income, attempts == 0,
+              let original = alerts.first(where: { other in
+                  other.id != id && other.wallet != true && other.channel == channel && !other.income
+                      && abs(other.receivedAt.timeIntervalSince(receivedAt)) < 10
+                      && other.source == source && other.text == text
+                      && other.sameAs == nil
+                      && ([.waiting, .delivered, .duplicate].contains(other.state)
+                          || (state == .review && other.state == .review))
+              }) else { return false }
+        state = .duplicate
+        sameAs = original.id
+        lastError = BankAlertLog.otherMessageNote
+        return true
+    }
+
     mutating func apply(_ value: BankMessage.Parsed) {
         amount = Money.plain(value.amount); currency = value.currency ?? ""
         merchant = value.merchant; cardLast4 = value.cardLast4 ?? ""; income = value.direction == .income
@@ -405,18 +468,20 @@ actor BankAlertDelivery {
     static let shared = BankAlertDelivery()
     typealias Transport = @Sendable (URLRequest) async throws -> (Data, URLResponse)
     private let directory: URL
+    private let templatesFile: URL
     private let wallet: WalletDelivery
     private let transport: Transport
     private var delivering = false
     private var completing: Set<UUID> = []
 
-    init(directory: URL = BankAlertLog.directory, wallet: WalletDelivery = .shared,
+    init(directory: URL = BankAlertLog.directory, templatesFile: URL = BankAlertLog.templatesFile, wallet: WalletDelivery = .shared,
          transport: @escaping Transport = { try await URLSession.shared.data(for: $0) }) {
-        self.directory = directory; self.wallet = wallet; self.transport = transport
+        self.directory = directory; self.templatesFile = templatesFile; self.wallet = wallet; self.transport = transport
     }
 
     func record(text: String, source: String, channel: BankAlert.Channel? = nil, sending: Bool) throws -> BankAlert {
-        try BankAlertLog.record(text: text, source: source, channel: channel, sending: sending, directory: directory)
+        try BankAlertLog.record(text: text, source: source, channel: channel, sending: sending, directory: directory,
+                                templates: BankAlertLog.templates(in: templatesFile))
     }
 
     static func reconcileDuplicates(_ duplicates: [CloudCaptureDuplicate], in directory: URL = BankAlertLog.directory) {
@@ -437,9 +502,17 @@ actor BankAlertDelivery {
         defer { delivering = false }
         let pending = BankAlertLog.alerts(in: directory).reversed().filter { $0.state == .waiting || $0.awaitsWalletReviewUpload }
         for candidate in pending {
+            let existing = BankAlertLog.alerts(in: directory)
             guard !completing.contains(candidate.id),
-                  var alert = BankAlertLog.alerts(in: directory).first(where: { $0.id == candidate.id }),
+                  var alert = existing.first(where: { $0.id == candidate.id }),
                   alert.state == .waiting || alert.awaitsWalletReviewUpload else { continue }
+            // Older journals may already contain two queued copies. Keep the
+            // attempted event ID on retries, including after a lost response.
+            if alert.state == .waiting && alert.attempts == 0,
+               alert.suppressReplay(in: existing.filter({ $0.attempts > 0 })) {
+                try? BankAlertLog.save(alert, in: directory)
+                continue
+            }
             if alert.awaitsWalletReviewUpload && alert.attempts == 0 { alert.reparseWalletNotification() }
             alert.attempts += 1
             // Persist the attempt before awaiting a response. A lost response
@@ -469,28 +542,35 @@ actor BankAlertDelivery {
     }
 
     /// The user checked the fields: Mora remembers the wording and sends the purchase.
-    func confirm(_ edited: BankAlert, sending: Bool) async -> Bool {
+    func confirm(_ edited: BankAlert, rememberName: Bool,
+                 sender: WalletSender? = WalletSender.current()) async throws -> Bool {
+        let sending = sender != nil
         var alert = edited
+        let existing = BankAlertLog.alerts(in: directory)
+        // A second review may already have been handled by the first confirmation.
+        guard let current = existing.first(where: { $0.id == alert.id }), current.state == alert.state,
+              current.needsUser || current.state == .duplicate, !current.awaitsWalletReviewUpload else { return true }
         if alert.channel == .sms && alert.attempts == 0 {
             alert.walletPaymentAt = BankAlertLog.delayedPayment(for: alert, runs: WalletRunLog.runs())
         }
-        if alert.wallet == true {
-            guard let current = BankAlertLog.alerts(in: directory).first(where: { $0.id == alert.id }), current.needsUser,
-                  !current.awaitsWalletReviewUpload else { return false }
-        }
+        if rememberName { try BankMerchantNames.save(alert.customMerchant, for: alert, in: directory) }
         var learned = false
         // A Wallet notification already has a fixed format; a learned one would book it without a card.
         if alert.wallet == true { learned = true }
-        else if let parsed = alert.parsed { learned = (try? BankAlertLog.learn(from: alert.text, source: alert.source, parsed: parsed)) != nil }
-        if alert.state == .duplicate { try? BankAlertLog.save(alert, in: directory) }
-        else {
+        else if let parsed = alert.parsed {
+            learned = try BankAlertLog.learn(from: alert.text, source: alert.source, parsed: parsed, in: templatesFile) != nil
+        }
+        if alert.state != .duplicate {
             alert.state = alert.income ? .skipped : sending ? .waiting : .logged
             if alert.income { alert.lastError = "Возвраты и зачисления пока добавляются вручную." }
-            try? BankAlertLog.save(alert, in: directory)
+            else { _ = alert.suppressReplay(in: existing) }
         }
+        try BankAlertLog.save(alert, in: directory)
         // Other messages of this format that came before it was learned need no check now.
-        if learned && alert.wallet != true { BankAlertLog.applyTemplates(sending: sending, directory: directory) }
-        if sending { await deliverWaiting() }
+        if learned && alert.wallet != true {
+            BankAlertLog.applyTemplates(sending: sending, directory: directory, templates: BankAlertLog.templates(in: templatesFile))
+        }
+        if sending { await deliverWaiting(with: sender) }
         return learned
     }
 
@@ -505,7 +585,7 @@ actor BankAlertDelivery {
         completing.insert(id)
         defer { completing.remove(id) }
         guard let run = await wallet.complete(amount: [alert.amount, alert.currency].filter { !$0.isEmpty }.joined(separator: " "),
-                                              merchant: alert.merchant, card: alert.wallet == true ? alert.source : nil,
+                                              merchant: alert.purchaseMerchant, card: alert.wallet == true ? alert.source : nil,
                                               reportedAt: alert.receivedAt, now: now) else { return }
         alert.state = .duplicate; alert.walletRunID = run.id; alert.completedWallet = true
         alert.lastError = "Сумма добавлена к покупке из Wallet, которая пришла без суммы."
@@ -528,7 +608,7 @@ actor BankAlertDelivery {
         request.setValue(sender.publicKey, forHTTPHeaderField: "apikey")
         var body: [String: String] = [
             "p_token": sender.token, "p_event_id": alert.id.uuidString.lowercased(),
-            "p_amount": alert.amount, "p_currency": alert.currency, "p_merchant": alert.merchant,
+            "p_amount": alert.amount, "p_currency": alert.currency, "p_merchant": alert.purchaseMerchant,
             "p_occurred_at": (alert.walletPaymentAt ?? alert.receivedAt).ISO8601Format(),
             "p_card": alert.wallet == true && alert.source == "Wallet" ? "" : alert.card,
         ]

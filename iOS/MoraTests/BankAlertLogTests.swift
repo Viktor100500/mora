@@ -49,6 +49,104 @@ final class BankAlertLogTests: XCTestCase {
         XCTAssertEqual(BankAlertLog.alerts(in: directory).first?.text, "")
     }
 
+    private let notification = """
+        Transakcija je izvršena
+        Karticom 4000****1234, iznos: 1.00 USD, 01.02.2026, Google YouTubePremium Mountain. Trenutno raspolozivo: 100,00 EUR 500,00 RSD .
+        """
+    private let sender = WalletSender(projectURL: URL(string: "https://example.supabase.co")!, publicKey: "sb_publishable_test",
+                                      token: String(repeating: "a", count: 64), tokenID: UUID(), householdID: UUID(), label: "Test iPhone")
+
+    private func push(_ text: String, after seconds: TimeInterval = 0, source: String = "Test Bank") throws -> BankAlert {
+        try BankAlertLog.record(text: text, source: source, channel: .notification, sending: true,
+                                at: start.addingTimeInterval(seconds), directory: directory,
+                                templates: BankAlertLog.templates(in: templates), walletRuns: [])
+    }
+
+    func testRepeatedNotificationWithUnicodeVariantsHasOneReviewAndOneDelivery() async throws {
+        var first = try push(notification)
+        let repeatAlert = try push(notification.decomposedStringWithCanonicalMapping)
+        XCTAssertEqual(first.state, .review)
+        XCTAssertEqual(repeatAlert.state, .duplicate)
+        XCTAssertEqual(repeatAlert.sameAs, first.id)
+        first.customMerchant = "YouTube Premium"
+        let event = first.id.uuidString.lowercased()
+        let delivery = BankAlertDelivery(directory: directory, templatesFile: templates) { request in
+            let body = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(request.httpBody)) as? [String: String])
+            XCTAssertEqual(body["p_merchant"], "YouTube Premium")
+            XCTAssertEqual(body["p_event_id"], event)
+            let response = try XCTUnwrap(HTTPURLResponse(url: XCTUnwrap(request.url), statusCode: 200, httpVersion: nil, headerFields: nil))
+            return (Data(#"{"state":"pending"}"#.utf8), response)
+        }
+        let learned = try await delivery.confirm(first, rememberName: true, sender: sender)
+        XCTAssertTrue(learned)
+        let third = try push(notification, after: 2)
+        XCTAssertEqual(third.state, .duplicate)
+        XCTAssertEqual(third.sameAs, first.id)
+        XCTAssertEqual(BankAlertLog.alerts(in: directory).map(\.attempts).reduce(0, +), 1)
+        let next = try push(notification.replacingOccurrences(of: "1.00 USD", with: "2.00 USD"), after: 500)
+        XCTAssertEqual(next.state, .waiting)
+        XCTAssertEqual(next.purchaseMerchant, "YouTube Premium")
+        XCTAssertEqual(next.merchant, "Google YouTubePremium Mountain")
+        XCTAssertEqual(next.amount, "2")
+        let shop = try push(notification.replacingOccurrences(of: next.merchant, with: "Google Books"), after: 700)
+        XCTAssertEqual(shop.purchaseMerchant, "Google Books")
+        XCTAssertEqual(shop.state, .waiting)
+        XCTAssertNil(try push(notification, source: "Other Bank").customMerchant)
+        try BankMerchantNames.save(nil, for: next, in: directory)
+        XCTAssertNil(try push(notification, after: 900).customMerchant)
+    }
+
+    func testSameFormatAndPriceDoNotHideAnotherBalanceOrLaterPurchase() throws {
+        let first = try push(notification)
+        let differentBalance = try push(notification.replacingOccurrences(of: "100,00", with: "99,00"), after: 1)
+        let later = try push(notification, after: 10)
+        XCTAssertEqual([first.state, differentBalance.state, later.state], [.review, .review, .review])
+    }
+
+    func testLegacyDoubleReviewCannotSendTwiceOrRememberOneOffName() async throws {
+        var first = try push(notification)
+        var legacy = first
+        legacy.id = UUID()
+        legacy.text = notification.decomposedStringWithCanonicalMapping
+        try BankAlertLog.save(legacy, in: directory)
+        first.customMerchant = "One time"
+        let delivery = BankAlertDelivery(directory: directory, templatesFile: templates) { request in
+            let response = try XCTUnwrap(HTTPURLResponse(url: XCTUnwrap(request.url), statusCode: 200, httpVersion: nil, headerFields: nil))
+            return (Data(#"{"state":"recorded"}"#.utf8), response)
+        }
+        _ = try await delivery.confirm(first, rememberName: false, sender: sender)
+        _ = try await delivery.confirm(legacy, rememberName: false, sender: sender)
+        let saved = BankAlertLog.alerts(in: directory)
+        XCTAssertEqual(saved.first { $0.id == legacy.id }?.sameAs, first.id)
+        XCTAssertEqual(saved.first { $0.id == first.id }?.purchaseMerchant, "One time")
+        XCTAssertEqual(saved.map(\.attempts).reduce(0, +), 1)
+        XCTAssertNil(try push(notification, after: 60).customMerchant)
+    }
+
+    func testAlreadyQueuedCopiesKeepOneEventAcrossRetry() async throws {
+        var first = try push(notification)
+        first.state = .waiting
+        first.attempts = 1
+        first.receivedAt = start.addingTimeInterval(1)
+        var second = first
+        second.id = UUID()
+        second.receivedAt = start
+        second.attempts = 0
+        try BankAlertLog.save(first, in: directory)
+        try BankAlertLog.save(second, in: directory)
+        let event = first.id.uuidString.lowercased()
+        let delivery = BankAlertDelivery(directory: directory, templatesFile: templates) { request in
+            let body = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(request.httpBody)) as? [String: String])
+            XCTAssertEqual(body["p_event_id"], event)
+            let response = try XCTUnwrap(HTTPURLResponse(url: XCTUnwrap(request.url), statusCode: 200, httpVersion: nil, headerFields: nil))
+            return (Data(#"{"state":"recorded"}"#.utf8), response)
+        }
+        await delivery.deliverWaiting(with: sender)
+        let saved = BankAlertLog.alerts(in: directory)
+        XCTAssertEqual(saved.first { $0.id == second.id }?.sameAs, first.id)
+        XCTAssertEqual(saved.first { $0.id == first.id }?.state, .delivered)
+    }
+
     func testNewFormatWaitsForReviewThenLearnedFormatIsSent() throws {
         let first = try BankAlertLog.record(text: sms, source: "Raiffeisen", sending: true, at: start, directory: directory,
                                             templates: [], walletRuns: [])

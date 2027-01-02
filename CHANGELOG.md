@@ -1,5 +1,10 @@
 # Changelog
 
+## Mac 1.7.46 (125), iPhone 1.1.13 (97) — 2027-01-02
+
+- On iPhone, type a merchant name when checking a bank message. Use it once or remember it for that bank and merchant on this phone. A past message in the journal can also set or clear the name for future purchases.
+- Repeated copies of a bank notification within ten seconds share one purchase, even if accented letters use different Unicode encodings. The shared parser also recognizes existing bank formats with either encoding.
+
 ## Mac 1.7.45 (124) — 2027-01-01
 
 - Older saved notifications now show Edit for matching merchant names. Choose by date, amount and account when several transactions match.

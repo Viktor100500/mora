@@ -30,9 +30,13 @@ struct BankAlertDetailScreen: View {
     @State private var linkingCard = false
     /// Where the same purchase was found again, from the journal.
     var duplicate: String?
-    /// The field the next tapped word goes to. Fields are never typed: a learned format
-    /// reads every value from the words of the message, so they come only from there.
+    /// The bank fields come from the message. The purchase name is independent.
     @State private var target: MessageField?
+    @State private var nameDraft = ""
+    @State private var savedName = ""
+    @State private var rememberName = true
+    @State private var nameLoaded = false
+    @State private var saveFailed = false
     /// What is still missing, briefly highlighted after a tap on an unavailable record button.
     @State private var blinking: Set<Missing> = []
     /// The words each field came from, by word index.
@@ -111,14 +115,29 @@ struct BankAlertDetailScreen: View {
                     pickRow(.amount, L("Сумма"), value: alert.amount)
                     pickRow(.currency, L("Валюта"), value: alert.currency) { currencyMenu }
                     pickRow(.merchant, L("Продавец"), value: alert.merchant)
+                    if alert.wallet != true { merchantEditor }
                     pickRow(.card, L("Карта, последние 4 цифры"), value: alert.cardLast4)
                 } else {
                     LabeledContent(L("Сумма"), value: alert.amount.isEmpty ? "—" : alert.amount)
                     LabeledContent(L("Валюта"), value: alert.currency.isEmpty ? "—" : alert.currency)
                     LabeledContent(L("Продавец"), value: alert.merchant.isEmpty ? "—" : alert.merchant)
+                    if let name = alert.customMerchant { LabeledContent(L("В операции"), value: name) }
                     LabeledContent(L("Карта"), value: alert.card)
                 }
             } header: { Text(L("Что прочитала Mora")) }
+            if !editable && alert.wallet != true && !alert.merchant.isEmpty {
+                Section {
+                    merchantEditor
+                    Button(L(customName == nil && !savedName.isEmpty ? "Вернуть название из сообщения" : "Сохранить для следующих покупок")) {
+                        do {
+                            try BankMerchantNames.save(customName, for: alert)
+                            dismiss()
+                        } catch { saveFailed = true }
+                    }
+                    .disabled((customName ?? "") == savedName)
+                } header: { Text(L("Следующие покупки")) }
+                footer: { Text(L("Название изменится только для будущих покупок у этого продавца в сообщениях этого банка на этом iPhone.")) }
+            }
             if routesCard { cardSection }
             if editable {
                 Section {
@@ -162,6 +181,7 @@ struct BankAlertDetailScreen: View {
         }
         .wrappingTitle(L(alert.wallet == true ? "Уведомление Wallet" : "Сообщение банка"))
         .disabled(working)
+        .alert(L("Не удалось сохранить изменения"), isPresented: $saveFailed) { Button(L("ОК")) {} }
         .task { senderToken = WalletSender.current()?.tokenID }
         .onAppear {
             if marks.isEmpty { marks = initialMarks() }
@@ -169,17 +189,60 @@ struct BankAlertDetailScreen: View {
             if editable, alert.merchant.contains(where: \.isNewline) {
                 alert.merchant = alert.merchant.replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
             }
+            if !nameLoaded { loadName(); nameLoaded = true }
         }
+        .onChange(of: alert.merchant) { _, _ in loadName() }
         .navigationDestination(isPresented: $linkingCard) {
             if let token = senderToken {
                 CardLinkScreen(card: alert.card, target: serverCard.map { .card($0.id) } ?? .label(token: token, name: alert.card),
                                currency: currency,
-                               purchase: CardLinkPurchase(amount: alert.amount, currency: currency, merchant: alert.merchant,
+                               purchase: CardLinkPurchase(amount: alert.amount, currency: currency, merchant: customName ?? alert.merchant,
                                                           date: alert.receivedAt, source: CaptureAutomation.source(of: alert), text: alert.text),
                                current: routedAccount?.id) { _ in linkingCard = false }
                 .wrappingTitle(L("Счёт карты"))
             }
         }
+    }
+
+    private var customName: String? {
+        let name = nameDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        return name.isEmpty || name == alert.merchant ? nil : name
+    }
+
+    private func loadName() {
+        savedName = BankMerchantNames.name(for: alert) ?? ""
+        nameDraft = savedName
+        rememberName = true
+    }
+
+    private var nameHint: String {
+        if !rememberName { return "Только для этой покупки. Сохранённое правило не изменится." }
+        if customName == nil && !savedName.isEmpty { return "После сохранения Mora снова будет использовать название из банка." }
+        return "Mora запомнит замену для этого продавца и банка на этом iPhone."
+    }
+
+    private var merchantEditor: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label(L("Своё название продавца"), systemImage: "pencil").font(.subheadline.weight(.medium))
+            TextField(L("Например, YouTube Premium"), text: $nameDraft)
+                .textFieldStyle(.roundedBorder)
+                .autocorrectionDisabled()
+                .disabled(alert.merchant.isEmpty)
+                .onChange(of: nameDraft) { _, value in
+                    if value.unicodeScalars.count > 300 { nameDraft = String(value.unicodeScalars.prefix(300)) }
+                }
+            if editable {
+                if alert.merchant.isEmpty {
+                    Text(L("Сначала выберите продавца в тексте банка.")).font(.caption).foregroundStyle(.secondary)
+                } else {
+                    if !learnOnly {
+                        Toggle(L("Запомнить для следующих покупок"), isOn: $rememberName)
+                    }
+                    Text(L(nameHint)).font(.caption).foregroundStyle(.secondary)
+                }
+            }
+        }
+        .padding(.vertical, 4)
     }
 
     /// Which account the purchases of this card label go to, by currency.
@@ -403,11 +466,15 @@ struct BankAlertDetailScreen: View {
     private func confirm() {
         target = nil
         working = true
+        alert.customMerchant = customName
         Task {
-            let learned = await BankAlertDelivery.shared.confirm(alert, sending: WalletSender.current() != nil)
-            await cloud.refreshLists()
-            if learned { dismiss() } else { result = "Покупка отправлена, но формат не запомнен: выберите продавца из текста." }
-            working = false
+            defer { working = false }
+            do {
+                let updateRule = rememberName && (customName ?? "") != savedName
+                let learned = try await BankAlertDelivery.shared.confirm(alert, rememberName: updateRule)
+                await cloud.refreshLists()
+                if learned { dismiss() } else { result = "Покупка отправлена, но формат не запомнен: выберите продавца из текста." }
+            } catch { saveFailed = true }
         }
     }
 }

@@ -58,6 +58,20 @@ final class BankMessageTests: XCTestCase {
         XCTAssertEqual(online.currency, "USD")
     }
 
+    func testBankTemplateAcceptsBothUnicodeSpellingsOfNotificationTitle() throws {
+        let text = """
+            Transakcija je izvršena
+            Karticom 4000****1234, iznos: 1.00 USD, 01.02.2026, Google YouTubePremium Mountain. Trenutno raspolozivo: 100,00 EUR 500,00 RSD .
+            """
+        let purchase = try parsed(text)
+        XCTAssertEqual(purchase.merchant, "Google YouTubePremium Mountain")
+        var template = try XCTUnwrap(BankMessageTemplate(learningFrom: text, sender: "24273", parsed: purchase))
+        let next = text.replacingOccurrences(of: "100,00", with: "95,00")
+        XCTAssertTrue(try parsed(next.decomposedStringWithCanonicalMapping, templates: [template]).automatic)
+        template.pattern = template.pattern.decomposedStringWithCanonicalMapping
+        XCTAssertTrue(try parsed(next, templates: [template]).automatic)
+    }
+
     func testRaiffeisenSerbiaFields() throws {
         let value = try parsed(raiffeisen)
         XCTAssertEqual(value.amount, Decimal(string: "8.4"))

@@ -222,7 +222,7 @@ struct AutomationEntryRow: View {
     private var title: String {
         switch entry.item {
         case .wallet(let run): run.sentMerchant.isEmpty ? L("Без продавца") : run.sentMerchant
-        case .bank(let alert): alert.merchant.isEmpty ? (alert.source.isEmpty ? L("Сообщение") : alert.source) : alert.merchant
+        case .bank(let alert): alert.merchant.isEmpty ? (alert.source.isEmpty ? L("Сообщение") : alert.source) : alert.purchaseMerchant
         }
     }
 

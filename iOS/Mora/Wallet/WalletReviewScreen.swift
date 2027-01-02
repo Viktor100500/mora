@@ -33,7 +33,7 @@ import FinanceCore
                        origin: .iPhone($0), source: .walletTransaction)
         }
         let messages = localBank(with: cloud).map {
-            ReviewItem(id: $0.id, merchant: $0.merchant.isEmpty ? $0.source : $0.merchant,
+            ReviewItem(id: $0.id, merchant: $0.merchant.isEmpty ? $0.source : $0.purchaseMerchant,
                        amount: [$0.amount, $0.currency].filter { !$0.isEmpty }.joined(separator: " "), date: $0.receivedAt,
                        card: $0.source.isEmpty ? "" : $0.card,
                        reason: $0.reviewReason,
@@ -53,7 +53,7 @@ import FinanceCore
         if capture.wallet_notification == true { return .walletNotification }
         if runs.contains(where: { cloud.review(for: $0)?.id == capture.id }) { return .walletTransaction }
         let alert = alerts.first {
-            $0.state == .delivered && abs(($0.walletPaymentAt ?? $0.receivedAt).timeIntervalSince(capture.date)) < 1 && $0.merchant == capture.merchant
+            $0.state == .delivered && abs(($0.walletPaymentAt ?? $0.receivedAt).timeIntervalSince(capture.date)) < 1 && $0.purchaseMerchant == capture.merchant
         }
         return alert.flatMap(CaptureAutomation.source(of:))
     }

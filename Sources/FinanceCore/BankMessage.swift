@@ -115,7 +115,8 @@ public enum BankMessage {
 
     /// Single spaces, line breaks kept: fields such as "Mesto:" stay on their own line.
     public static func normalized(_ text: String) -> String {
-        text.replacingOccurrences(of: "[\u{00a0}\u{202f}\u{2009}]", with: " ", options: .regularExpression)
+        text.precomposedStringWithCanonicalMapping
+            .replacingOccurrences(of: "[\u{00a0}\u{202f}\u{2009}]", with: " ", options: .regularExpression)
             // "4054**5109 | Iznos 3,00 USD | Gde: …": fields separated by bars read like lines.
             .replacingOccurrences(of: "\\s*\\|\\s*", with: "\n", options: .regularExpression)
             .replacingOccurrences(of: "[ \\t]+", with: " ", options: .regularExpression)
@@ -297,7 +298,9 @@ public struct BankMessageTemplate: Codable, Equatable, Identifiable, Sendable {
     /// Literal text must repeat; numbers (dates, times, balances) and month names may change.
     var regex: NSRegularExpression? {
         var expression = "^"
-        var rest = Substring(pattern)
+        // Previously saved templates may use decomposed accents. ICU regexes
+        // need the same Unicode representation on both sides of a match.
+        var rest = Substring(pattern.precomposedStringWithCanonicalMapping)
         while !rest.isEmpty {
             if let slot = ["{amount}", "{merchant}", "{card}"].first(where: { rest.hasPrefix($0) }) {
                 expression += slot == "{amount}" ? "(?<amount>.+?)" : slot == "{merchant}" ? "(?<merchant>.+?)" : "(?<card>[0-9]{4})"
